@@ -1,21 +1,69 @@
 # Data dictionary
 
-Tables, columns and the coordinate system for `analyst.duckdb` (WC 2022) and the training shot store. **Filled in during Phase 1** as the ingestion connector lands.
+Tables in `data/analyst.duckdb` (FIFA World Cup 2022). They are built by `uv run faa ingest` from StatsBomb open data. Every table is also stored as Parquet under `data/parquet/<table>/<partition>.parquet`. Everything under `data/` is git-ignored (StatsBomb licence).
 
-## Coordinate system (to be confirmed against real events in Phase 1)
-- StatsBomb pitch: **120 × 80** units, origin at the top-left. `x` runs along the pitch length (0–120) and `y` across its width (0–80).
-- In raw StatsBomb event data, each event's location is given from the perspective of the team performing it, attacking left → right. Phase 1 must verify this per period, document any exceptions, and confirm that derived tables normalise every team to attack left → right.
+Data: StatsBomb.
+
+## Pipeline
+
+`fetch → cache raw JSON (data/raw/*.json.gz) → validate (pydantic, src/faa/ingest/schema.py) → flatten (src/faa/ingest/flatten.py) → Parquet → DuckDB`
+
+- **Idempotent:** each write replaces one partition (one match, or one competition-season) in a single transaction. Re-running never duplicates rows.
+- **Validated:** every field we read is checked for presence and type. Unknown new fields are kept, and structural changes fail loudly.
+- **Cross-check (2026-11-28):** goals counted from events (`Shot` with outcome `Goal`, plus `Own Goal For`, periods 1–4) equal the official score in all 64 matches. That is 172 goals, the tournament total.
+- **Sizes for WC 2022:** 64 matches, 234,637 events, 1,494 shots (41 of them in shootouts), 3,244 lineup rows and 3,084,800 player positions in 360 frames. Fresh ingest takes about 76 s; re-ingest from cache about 51 s. On disk: raw 77 MB, Parquet 66 MB, DuckDB 114 MB.
+
+## Coordinate system (verified on WC 2022 data)
+
+- **Pitch:** StatsBomb's pitch is **120 × 80** (units are roughly yards). The origin is the top-left corner: `x` runs along the length (0–120) and `y` across the width (0–80). The goal being attacked is at `x = 120`, with posts at `y = 36` and `y = 44` and its centre at `(120, 40)`.
+- **Locations are in the acting team's frame.** Every event location is given as if the team *performing the event* attacks left → right, towards `x = 120`. This holds in every period (shots have `x ≥ 89` in periods 1–4), so there is no half-time flip to undo. Defensive events are in the defender's own frame: goalkeeper actions sit at `x ≈ 1–11`, and clearances have median `x ≈ 13`.
+- **360 frames and shot freeze-frames use the same frame as their event.** The 360 `actor` position equals the event location, and the opposing keeper sits near `(118, 40)` on shots.
+- **Putting both teams on one pitch:** to show team B's events from team A's point of view, map `x' = 120 − x` and `y' = 80 − y`. Derived tables state which frame they use.
+- **Shot freeze-frames** (`details.shot.freeze_frame`) exist for every non-penalty shot, in every competition checked (back to 1974). They give the positions of the players near the shot, including the keeper. They are separate from 360 data, which only some competitions have.
 
 ## Tables
-| Table | Store | Grain | Primary key | Status |
-|---|---|---|---|---|
-| `competitions` | analyst | competition-season | (`competition_id`, `season_id`) | Phase 1 |
-| `matches` | analyst | match | `match_id` | Phase 1 |
-| `teams` | analyst | team | `team_id` | Phase 1 |
-| `players` | analyst | player | `player_id` | Phase 1 |
-| `lineups` | analyst | player × match | (`match_id`, `player_id`) | Phase 1 |
-| `events` | analyst | event | `id` (StatsBomb event UUID, used for provenance) | Phase 1 |
-| `freeze_frames` | analyst | player × 360 frame | (`event_uuid`, row) | Phase 1 |
-| `possessions` | analyst (derived) | possession | (`match_id`, `possession`) | Phase 1 |
-| `shots_enriched` | analyst + training (derived) | shot | `id` | Phase 1 |
-| `passes_enriched` | analyst (derived) | pass | `id` | Phase 1 |
+
+### `competitions` (key: `competition_id`, `season_id`)
+`competition_id`, `season_id`, `competition`, `season`, `country`, `gender` (`male`/`female`), `youth`, `international`, `has_360`.
+
+### `matches` (key: `match_id`; written per competition-season)
+`match_id`, `competition_id`, `competition`, `season_id`, `season`, `match_date`, `kick_off`, `stage` (e.g. `Group Stage`, `Final`), `match_week`, `home_team_id`, `home_team`, `away_team_id`, `away_team`, `home_score`, `away_score`, `stadium`, `referee`, `has_360`, `data_version`, `last_updated`.
+
+Scores exclude penalty shootouts; the final is recorded as 3–3.
+
+### `events` (key: `id`; written per `match_id`)
+
+One row per StatsBomb event. `id` is StatsBomb's event UUID and is the provenance key cited in answers.
+
+| Column | Meaning |
+|---|---|
+| `match_id`, `id`, `index` | Match, event UUID, order within the match |
+| `period` | 1–2 normal time, 3–4 extra time, **5 = penalty shootout** (exclude from xG and match stats) |
+| `timestamp`, `period_seconds`, `minute`, `second` | Time in the period (`minute` continues across periods, e.g. 45+) |
+| `type` | Event type, e.g. `Pass`, `Shot`, `Pressure`, `Ball Receipt*`, `Carry` (33 types in WC 2022) |
+| `possession`, `possession_team_id`, `possession_team` | Possession sequence number and the team in possession |
+| `play_pattern` | e.g. `Regular Play`, `From Corner`, `From Counter` |
+| `team_id`, `team`, `player_id`, `player`, `position` | Who performed the event |
+| `location_x`, `location_y` | Event location (acting team's frame) |
+| `end_x`, `end_y`, `end_z` | End location from the type's attributes (pass, carry, shot, goalkeeper). `end_z` is the shot height |
+| `duration` | Seconds |
+| `outcome`, `body_part` | From the type's attributes. A NULL pass `outcome` means the pass was completed |
+| `under_pressure`, `counterpress`, `off_camera`, `out` | Flags |
+| `related_events` | UUIDs of linked events (e.g. pass → ball receipt) |
+| `details` | JSON of every type-specific attribute (e.g. `{"pass": {...}}`, `{"shot": {...}}`), kept losslessly. Query it with DuckDB JSON functions |
+
+### `lineups` (key: `match_id`, `player_id`)
+`match_id`, `team_id`, `team`, `player_id`, `player`, `nickname`, `jersey_number`, `country`, `started` (in the starting XI), `played` (appeared at all), `positions` (JSON: position spells with from/to times), `cards` (JSON).
+
+### `freeze_frames` (written per `match_id`)
+One row per player visible in a 360 frame: `match_id`, `event_id` (the event the frame belongs to), `teammate` (relative to the actor), `actor`, `keeper`, `x`, `y`.
+
+### `frame_visible_areas` (written per `match_id`)
+`match_id`, `event_id`, `visible_area` (the camera's visible polygon as a flat `[x1, y1, x2, y2, …]` list).
+
+### Views
+- `teams`: `team_id`, `team`, from `matches`.
+- `players`: `player_id`, `player`, `nickname`, `country`, `matches_played`, from `lineups`.
+
+### Derived tables (to come)
+`shots_enriched` (xG features, Phase 1), `possessions` and `passes_enriched` (Phase 2, when the metrics need them).
