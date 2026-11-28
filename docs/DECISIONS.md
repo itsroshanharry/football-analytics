@@ -109,5 +109,33 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   - **The native Anthropic adapter.** Current Claude models always think, and their thinking blocks must be replayed unchanged in tool loops. The refusal fallback is also native-only. Claude is additionally reachable through Prime's gateway.
 - **Verified:** 59 offline tests pass. A live probe of `gpt-oss-20b` reproduced the earlier results (4/4 hard, the same soft miss) for $0.0004, and three concurrent async calls through `MeteredClient` worked.
 
+## ADR-011: Read open-data JSON directly; drop statsbombpy
+- **Date:** 2026-11-28 · **Phase:** 1 · **Status:** Accepted
+- **Decision:** `faa.ingest.source.OpenData` reads the raw JSON files from `hudl/open-data` (the repository's new home; `statsbomb/open-data` redirects there). It caches each file as gzip under `data/raw/`, retries 429/5xx with backoff, and is thread-safe. `statsbombpy` is removed.
+- **Why:**
+  - statsbombpy reads the same files, but returns pandas frames with its own flattening.
+  - It pulls in extra dependencies.
+  - It doesn't give us control over caching, retries or concurrency, all of which the 16 GB machine needs.
+  - Our own pydantic validation plus flattening is explicit and tested.
+- **Consequences:**
+  - WC 2022 raw JSON is cached (77 MB), so re-ingest works offline.
+  - The training pool's raw JSON is **not** cached (several GB). Only the shot contexts are kept, which hold everything the xG features need.
+
+## ADR-012: Shot freeze-frames, shootouts and penalties in xG
+- **Date:** 2026-11-28 · **Phase:** 1 · **Status:** Accepted
+- **Finding:** Every non-penalty StatsBomb shot carries an event freeze-frame (keeper and nearby players), in every competition checked back to 1974. 360 data is a separate, richer feed that covers only recent tournaments: 236 men's matches outside WC 2022.
+- **Decision:** Keeper and defender features come from the event freeze-frame, so they are available for nearly the whole pool. PLAN.md §6.2's ablation (c) "360 vs non-360" becomes two checks:
+  - **(c1)** the model with freeze-frame features vs the model without them;
+  - **(c2)** a model trained only on matches that have 360 data vs one trained on all matches.
+
+  Every WC 2022 test shot comes from a 360 match.
+- **Shootouts** (period 5) are excluded from training, testing and every match statistic. They are not part of match xG, and StatsBomb's match scores exclude them.
+- **Penalties** stay in the data, marked by `shot_type = penalty`. Results are reported both on all shots and on non-penalty shots.
+- **Own goals** are not shots, so they don't appear in xG data. Match goal totals count them through `Own Goal For` events.
+
+## ADR-013: Phase 1 derived tables
+- **Date:** 2026-11-28 · **Phase:** 1 · **Status:** Accepted
+- **Decision:** Phase 1 builds `shots_enriched` (features plus our xG and StatsBomb's xG). `possessions` and `passes_enriched` (PLAN.md §6.1) move to Phase 2, where the pressing, pass-network and xT metrics define exactly what they need. Phase 1's "Done when" criteria don't depend on them.
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
