@@ -78,6 +78,7 @@ def test_featurize_adds_feature_columns(tmp_path: Path) -> None:
     feats = featurize(pl.concat([pl.read_parquet(p) for p in paths]))
     assert feats.height == 2  # men's + women's competition
     assert {"distance", "angle", "ff_gk_dist_goal", "is_goal", "gender"} <= set(feats.columns)
+    assert {"team_id", "player_id", "period", "minute"} <= set(feats.columns)
     assert feats["distance"].to_list() == [12.0, 12.0]
 
 

@@ -156,12 +156,15 @@ class Store:
         """Replace the rows of `table` matching `key` with `rows`. Returns rows written."""
         return self.replace_frame(table, pl.from_dicts(list(rows), schema=SCHEMAS[table]), key)
 
-    def replace_frame(self, table: str, frame: pl.DataFrame, key: Mapping[str, Any]) -> int:
-        """Like `replace`, for a ready-made frame (derived tables with their own schema)."""
-        path = self.parquet_dir / table / f"{_partition_name(key)}.parquet"
+    def _write_parquet(self, table: str, name: str, frame: pl.DataFrame) -> str:
+        path = self.parquet_dir / table / f"{name}.parquet"
         path.parent.mkdir(parents=True, exist_ok=True)
         frame.write_parquet(path)
-        src = f"read_parquet('{path.as_posix()}')"
+        return f"read_parquet('{path.as_posix()}')"
+
+    def replace_frame(self, table: str, frame: pl.DataFrame, key: Mapping[str, Any]) -> int:
+        """Like `replace`, for a ready-made frame."""
+        src = self._write_parquet(table, _partition_name(key), frame)
         where = " AND ".join(f'"{k}" = ?' for k in key)
         self.con.execute("BEGIN")
         try:
@@ -173,6 +176,12 @@ class Store:
         except Exception:
             self.con.execute("ROLLBACK")
             raise
+        return frame.height
+
+    def replace_table(self, table: str, frame: pl.DataFrame) -> int:
+        """Rebuild a whole derived table (e.g. `shots_enriched`); its columns may change."""
+        src = self._write_parquet(table, "all", frame)
+        self.con.execute(f'CREATE OR REPLACE TABLE "{table}" AS SELECT * FROM {src}')
         return frame.height
 
     def refresh_views(self) -> None:

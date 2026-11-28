@@ -149,6 +149,10 @@ def featurize(contexts: pl.DataFrame) -> pl.DataFrame:
         "gender",
         "match_date",
         "has_360",
+        "period",
+        "minute",
+        "team_id",
+        "player_id",
         "is_goal",
         "statsbomb_xg",
     )

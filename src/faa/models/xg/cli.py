@@ -77,5 +77,5 @@ def score_wc2022() -> None:
         pl.read_parquet(s.data_dir / "xg" / "test_features.parquet"),
     )
     with Store(s.analyst_db_path, s.parquet_dir, memory_limit=s.duckdb_memory_limit) as store:
-        n = store.replace_frame("shots_enriched", table, {"competition_id": 43, "season_id": 106})
+        n = store.replace_table("shots_enriched", table)
     typer.echo(f"shots_enriched: {n} shots, our xG total {table['xg'].sum():.1f}")

@@ -102,3 +102,13 @@ def test_bounded_map_keeps_order_and_limits_pending() -> None:
         return x * 10
 
     assert list(bounded_map(slow, range(5), workers=2)) == [(i, i * 10) for i in range(5)]
+
+
+def test_replace_table_allows_schema_change(tmp_path: Path) -> None:
+    import polars as pl
+
+    store = Store(tmp_path / "db.duckdb", tmp_path / "parquet")
+    store.replace_table("derived", pl.DataFrame({"a": [1, 2]}))
+    store.replace_table("derived", pl.DataFrame({"a": [3], "b": ["x"]}))
+    assert store.query("SELECT a, b FROM derived") == [(3, "x")]
+    store.close()
