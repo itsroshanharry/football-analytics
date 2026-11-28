@@ -137,5 +137,30 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Date:** 2026-11-28 · **Phase:** 1 · **Status:** Accepted
 - **Decision:** Phase 1 builds `shots_enriched` (features plus our xG and StatsBomb's xG). `possessions` and `passes_enriched` (PLAN.md §6.1) move to Phase 2, where the pressing, pass-network and xT metrics define exactly what they need. Phase 1's "Done when" criteria don't depend on them.
 
+## ADR-014: xG model choice (Phase 1 complete)
+- **Date:** 2026-11-28 · **Phase:** 1 · **Status:** Accepted
+- **Decision:** The product uses `xgboost_main` with these settings:
+  - trained on men's competitions only, all seasons;
+  - freeze-frame features included;
+  - hyperparameters fixed, with early stopping on a by-match validation split.
+
+  It is stored in `shots_enriched.xg`. StatsBomb's xG stays alongside it as `statsbomb_xg` for comparison.
+- **Evidence** (WC 2022 held-out test, docs/models/xg/MODEL_CARD.md):
+  - **Log loss:** 0.2641, against 0.2715 for StatsBomb's xG and 0.2745 for our logistic baseline.
+  - **AUC:** 0.840, against 0.830 for StatsBomb's xG.
+  - **Against StatsBomb:** the match-bootstrap 95% interval for the log-loss difference is [−0.0143, +0.0001]. We claim "on par", not "better".
+  - **Against our baseline:** significantly better ([−0.0182, −0.0029]).
+- **Ablation outcomes that set the defaults:**
+  - Adding women's data didn't help (0.2647), so the model is men's only.
+  - Dropping pre-2010 seasons was slightly worse (0.2659), so all seasons are kept.
+  - Freeze-frame features gave the largest gain (0.2729 without them), so they are kept.
+  - Training on 360 matches only was worse (0.2750, 4.8k shots), so all matches are used.
+- **Phase 1 "Done when" (PLAN.md §8), all met:**
+  - WC 2022 ingests idempotently, and goals reconcile with the official scores in all 64 matches.
+  - The pooled shot set is built (99,411 shots, 79 competition-seasons).
+  - Brier, log loss and AUC on WC 2022 are reported against StatsBomb's xG.
+  - The ablations and the calibration plot are saved.
+- **Resume line (PLAN.md §11):** "trained and calibrated an xG model (XGBoost) benchmarked against StatsBomb's xG on held-out matches, on par with it." Don't claim "outperforming": the interval includes zero.
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
