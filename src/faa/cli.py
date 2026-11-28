@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
-
 import typer
 
 from faa import __version__
@@ -33,10 +31,7 @@ def scope(
     """Check match count and 360 coverage for a competition-season (network)."""
     from faa.ingest.catalog import fetch_coverage
 
-    with warnings.catch_warnings():
-        # statsbombpy warns about missing credentials when using open data.
-        warnings.simplefilter("ignore")
-        cov = fetch_coverage(competition, season)
+    cov = fetch_coverage(competition, season)
 
     typer.echo(f"competition_id={cov.competition_id} season_id={cov.season_id}")
     typer.echo(f"matches={cov.n_matches} with_360={cov.n_with_360} full_360={cov.full_360}")

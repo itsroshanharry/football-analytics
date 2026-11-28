@@ -80,8 +80,7 @@ def summarise_matches(competition_id: int, season_id: int, matches: list[Record]
 
 def fetch_coverage(competition_id: int, season_id: int) -> MatchCoverage:
     """Fetch the match list from StatsBomb open data (network) and summarise it."""
-    from statsbombpy import sb
+    from faa.ingest.source import OpenData
 
-    raw = sb.matches(competition_id=competition_id, season_id=season_id, fmt="dict")
-    matches = list(raw.values()) if isinstance(raw, dict) else list(raw)
-    return summarise_matches(competition_id, season_id, matches)
+    matches = OpenData().matches(competition_id, season_id)
+    return summarise_matches(competition_id, season_id, list(matches))
