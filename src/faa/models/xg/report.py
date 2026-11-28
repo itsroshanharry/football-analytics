@@ -128,7 +128,8 @@ def run_all(
         "calibration_bins": calibration,
     }
     docs_dir.mkdir(parents=True, exist_ok=True)
-    (docs_dir / "metrics.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    text = json.dumps(report, indent=2) + "\n"
+    (docs_dir / "metrics.json").write_text(text, encoding="utf-8")
     return report
 
 
