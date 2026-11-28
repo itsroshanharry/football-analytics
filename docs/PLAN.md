@@ -104,7 +104,7 @@ These are initial targets. Adjust them once baselines exist, and record the chan
 | Viz | **mplsoccer**, matplotlib | Return PNG/SVG plus the underlying data |
 | Tool server | **MCP** (official Python SDK / FastMCP) | Reuses the owner's MCP experience |
 | Agent | **LangGraph** | Planner → executor → verifier → composer |
-| LLM | Provider-agnostic wrapper, model chosen by `provider:model` spec. Default Prime Inference (open-weight models); also Anthropic, OpenAI, Groq, Azure, any OpenAI-compatible server | Keys via env vars only; probe before use; per-run cost budget |
+| LLM | Provider-agnostic wrapper, model chosen by `provider:model` spec. Default Prime Inference (open-weight models); also Anthropic, OpenAI, Groq, and any OpenAI-compatible server (Azure v1, vLLM, ...) | Keys via env vars only; probe before use; per-run cost budget |
 | API | FastAPI + WebSockets (streaming) | |
 | Frontend | Next.js + React + TypeScript | Streamlit allowed as an interim prototype |
 | Tests | pytest (+ hypothesis optional) | |

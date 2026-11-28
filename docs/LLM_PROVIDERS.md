@@ -17,12 +17,27 @@ FAA_LLM_EVAL_MODEL=prime:deepseek/deepseek-v4.1-flash-1017   # cheap CI eval sub
 | `anthropic` | `anthropic:claude-opus-5-5` | Native Anthropic SDK | `ANTHROPIC_API_KEY` | Server-side refusal fallback on. `temperature` is not sent (current Claude models reject it). |
 | `openai` | `openai:gpt-5-mini` | OpenAI-compatible | `OPENAI_API_KEY` | Uses `max_completion_tokens`. |
 | `groq` | `groq:<model>` | OpenAI-compatible | `GROQ_API_KEY` | |
-| `azure` | `azure:<deployment>` | OpenAI-compatible (v1 API) | `AZURE_OPENAI_API_KEY` + `AZURE_OPENAI_BASE_URL` | Base URL `https://<resource>.openai.azure.com/openai/v1/`. |
-| `custom` | `custom:<model>` | OpenAI-compatible | `CUSTOM_LLM_API_KEY` + `CUSTOM_LLM_BASE_URL` | vLLM, a LiteLLM proxy, OpenRouter, and so on. |
+| `custom` | `custom:<model>` | OpenAI-compatible | `CUSTOM_LLM_API_KEY` + `CUSTOM_LLM_BASE_URL` | Azure OpenAI's v1 API (`https://<resource>.openai.azure.com/openai/v1/`, model = deployment name), vLLM, a LiteLLM proxy, OpenRouter, and so on. |
 
 Prime's gateway also lists Claude, GPT and Gemini models (e.g. `prime:anthropic/claude-sonnet-5.5`), billed to the Prime wallet. Gateway models can be listed but unserved, so probe them first.
 
 Add a new OpenAI-compatible provider with one entry in `faa.llm.providers.PROVIDERS` and one settings field for its key.
+
+## Code layout (`src/faa/llm`)
+
+| Module | Holds |
+|---|---|
+| `types.py` | Neutral messages, tool specs (with `validate_args`), requests, responses, usage, errors |
+| `base.py` | The `LLMClient` protocol, plus `BaseClient`: defaults, timing, SDK error mapping and cost, shared by both adapters (sync and async) |
+| `openai_compat.py` | Chat Completions translators (Prime, OpenAI, Groq, custom) |
+| `anthropic_client.py` | Messages API translators (native, for thinking-block replay and refusal fallback) |
+| `providers.py` | Registry, `provider:model` specs, endpoint resolution |
+| `pricing.py`, `catalog.py` | Prices and cost; live `/models` catalogue and price lookup |
+| `metered.py` | `MeteredClient`: budget check, measured cost, JSONL call log, concurrency cap. Wraps any client |
+| `probe/` | Probe fixtures, cases with their graders, runner |
+| `cli.py` | `faa llm models / probe / wallet` |
+
+Use the base client for one-off calls. Wrap it in `MeteredClient` for any batch (probes, evals, reports).
 
 ## Cost-safety rules (enforced in code)
 
@@ -32,13 +47,13 @@ These are the rules from the owner's Prime Inference notes, with where each one 
 |---|---|---|
 | 1 | **Probe every new model first** with a few tiny calls and read its real token use before running many calls. | `uv run faa llm probe <spec>` (below). Standing rule in `CLAUDE.md`. |
 | 2 | **Always cap `max_tokens`.** | `GenerationDefaults.max_tokens` (`FAA_LLM_MAX_TOKENS`, default 4096). A call can lower it but never leave it unbounded. |
-| 3 | **Cap concurrency** at about 8. | `FAA_LLM_MAX_CONCURRENCY` (used by the eval runner, Phase 5). |
+| 3 | **Cap concurrency** at about 8. | `MeteredClient(max_concurrency=...)` caps concurrent `acomplete` calls (`FAA_LLM_MAX_CONCURRENCY`). |
 | 4 | **Report truncation.** A low cap can make a strong model look bad. | `LLMResponse.truncated` (`finish_reason == "length"`). Probes flag it, and evals must not score a truncated answer as a normal one. |
 | 5 | **Cost comes from measured usage**, using the model's own `usage` × its own price. | `ModelPricing.cost(usage)` → `LLMResponse.cost_usd`. Prime prices are fetched live from `/models`. |
-| 6 | **Save each result as it arrives** (append-only JSONL). | `faa.llm.runlog.JsonlRecorder` (flushes every line). |
+| 6 | **Save each result as it arrives** (append-only JSONL). | `MeteredClient` appends every call and provider error to JSONL through `JsonlRecorder`. |
 | 7 | **Errors are not answers.** Retry 429/5xx with backoff, and record provider errors apart from model mistakes. | SDK retries (`FAA_LLM_MAX_RETRIES`, default 4). Failures after that raise `LLMProviderError`. Invalid tool-call JSON is a *model* mistake (`ToolCall.parse_error`). |
 | 8 | **Set `temperature` explicitly.** | `FAA_LLM_TEMPERATURE` (default 0.0) is always sent to OpenAI-compatible providers. |
-| 9 | **Budget per run.** | `CostMeter` stops a probe, eval or report batch once measured spend reaches `FAA_LLM_RUN_BUDGET_USD` (default $0.50). |
+| 9 | **Budget per run.** | `MeteredClient` checks its `CostMeter` before every call and stops a probe, eval or report batch once measured spend reaches `FAA_LLM_RUN_BUDGET_USD` (default $0.50). |
 | 9a | **Ask the owner before any run projected above $1.** Project the cost from *that model's own* probe usage, never from another model's. | Standing rule in `CLAUDE.md`. The Phase 5 eval runner prints a projection and stops for confirmation above $1. Lesson from the owner's earlier project: a run of `qwen3.6-35b-a3b` was costed from DeepSeek's token use, used about 2.5× more tokens, and was heading for $1.3–1.5 before it was stopped at 33/80. |
 | 10 | **Check the wallet** before and after large jobs. Billing posts in batches and can lag by a few cents. | `uv run faa llm wallet`. `faa llm probe` prints the balance before and after. |
 | 11 | **Windows:** if a CLI crashes printing symbols, set `PYTHONUTF8=1`. | Documented in `CLAUDE.md`. |

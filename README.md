@@ -2,7 +2,7 @@
 
 An AI analyst assistant for a football club's analysis department. It ingests StatsBomb open event data, computes metrics with tested code and self-trained models (xG, xT, pressing, pass networks, set pieces), generates a post-match report automatically, and answers follow-up questions through an LLM agent that returns charts and cites the events behind every claim.
 
-> **Status:** Phase 0 (setup) complete. LLM layer is provider-agnostic (Prime Inference by default; Anthropic, OpenAI, Groq, Azure, any OpenAI-compatible server). See [docs/PLAN.md](docs/PLAN.md), [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/LLM_PROVIDERS.md](docs/LLM_PROVIDERS.md).
+> **Status:** Phase 0 (setup) complete. LLM layer is provider-agnostic (Prime Inference by default; Anthropic, OpenAI, Groq, and any OpenAI-compatible server). See [docs/PLAN.md](docs/PLAN.md), [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/LLM_PROVIDERS.md](docs/LLM_PROVIDERS.md).
 
 ## The customer brief
 

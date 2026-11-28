@@ -73,7 +73,7 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Date:** 2026-11-28 · **Phase:** 0 · **Status:** Accepted (model choice provisional until the Phase 5 eval)
 - **Context:** The owner has prepaid credits on Prime Intellect Inference, which serves open-weight models through an OpenAI-compatible API (`https://api.pinference.ai/api/v1`) with per-token billing. The CLI is logged in as the owner's personal account. The wallet held about $3.15 on 2026-11-28, so cost control matters.
 - **Decision:**
-  - Models are named `"<provider>:<model id>"` (`FAA_LLM_MODEL`, `FAA_LLM_EVAL_MODEL`). Providers are `prime`, `anthropic`, `openai`, `groq`, `azure` and `custom`.
+  - Models are named `"<provider>:<model id>"` (`FAA_LLM_MODEL`, `FAA_LLM_EVAL_MODEL`). Providers are `prime`, `anthropic`, `openai`, `groq` and `custom` (Azure OpenAI's v1 API goes through `custom`).
   - Anthropic keeps its native SDK. Every other provider goes through one OpenAI-compatible adapter (`openai` SDK). Switching provider is config only.
   - We keep our own thin wrapper instead of LangChain's `ChatOpenAI`. LangGraph nodes (Phase 4) call `faa.llm` directly, which keeps the cost meter, truncation flags, provenance and the verifier in our code and the same across providers.
   - **Defaults (provisional):** the agent uses `prime:openai/gpt-oss-120b`, and the CI eval subset uses `prime:deepseek/deepseek-v4.1-flash-1017`. `temperature=0` and `reasoning_effort=low` are always sent. `max_tokens` is 4096. The run budget is $0.50.
@@ -81,7 +81,7 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   - `gpt-oss-120b` was the fastest strong model (0.9 s mean) and produced the fewest output tokens.
   - DeepSeek flash costs $0.044/M input. Agent traffic is input-heavy, so it is about 3.5× cheaper per eval question than gpt-oss-120b. It also handled the parallel tool calls.
   - The final agent model is picked from the shortlist on the Phase 5 eval bank (accuracy, hallucination rate, cost per question).
-- **Alternatives:** Claude through the Anthropic API or the Prime gateway, kept as a comparison point for the README. Groq and Azure remain available through config.
+- **Alternatives:** Claude through the Anthropic API or the Prime gateway, kept as a comparison point for the README. Groq, OpenAI and Azure remain available through config.
 
 ## ADR-009: Probe-first policy and cost-safety rules
 - **Date:** 2026-11-28 · **Phase:** 0 · **Status:** Accepted
@@ -90,6 +90,24 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Spend approval:** any run projected above **$1** needs the owner's OK first. The projection must use that model's own probe usage. This comes from the owner's pycode-rl pilot (2026-11-20): a `qwen3.6-35b-a3b` run was costed from DeepSeek's usage, used about 2.5× more tokens, and was heading for $1.3–1.5 when it was stopped at 33/80 attempts. Its 0.15 score came from truncation, not difficulty. This probe reproduced the token gap (4.3× DeepSeek's output tokens).
 - **Evidence it matters:** `qwen3.5-9b` spent its whole 2,048-token cap on hidden reasoning, returned an empty answer and reported 0 reasoning tokens. `qwen3.6-35b-a3b` wrote 1,030 tokens to produce one JSON label.
 - **Secret hygiene:** The owner's local `prime-inference-rules.md` contains the API key. It is git-ignored, and the key lives only in `.env` (also git-ignored). The committed docs/LLM_PROVIDERS.md is the key-free version of those rules.
+
+## ADR-010: Slim the LLM layer
+- **Date:** 2026-11-28 · **Phase:** 0 · **Status:** Accepted
+- **Decision:**
+  - **One shared client base:** `BaseClient` holds defaults, timing, SDK error mapping and cost once. Each adapter only translates requests and responses, and both gain `acomplete()`.
+  - **One endpoint resolver:** `resolve_endpoint` / `require_endpoint` is shared by the factory and the catalogue.
+  - **`MeteredClient` wrapper:** checks the budget, logs every call and caps concurrency for any client, so callers can't forget the cost rules.
+  - **Probe split into a package:** `faa.llm.probe` (fixtures, cases with their graders, runner).
+  - **Library over hand-rolled code:** tool arguments are validated with `jsonschema` (`ToolSpec.validate_args`).
+  - **Shared number check:** it moves to `faa.agent.numbers` for the Phase 4 verifier.
+- **Removed:**
+  - the unused reasoning-effort flag;
+  - the Azure provider and its settings (`custom` covers Azure's v1 API);
+  - the unused message type tags and `raw_provider`;
+  - the old `runlog` module.
+- **Kept on purpose:**
+  - **The native Anthropic adapter.** Current Claude models always think, and their thinking blocks must be replayed unchanged in tool loops. The refusal fallback is also native-only. Claude is additionally reachable through Prime's gateway.
+- **Verified:** 59 offline tests pass. A live probe of `gpt-oss-20b` reproduced the earlier results (4/4 hard, the same soft miss) for $0.0004, and three concurrent async calls through `MeteredClient` worked.
 
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
