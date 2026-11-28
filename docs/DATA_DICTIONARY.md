@@ -65,5 +65,18 @@ One row per player visible in a 360 frame: `match_id`, `event_id` (the event the
 - `teams`: `team_id`, `team`, from `matches`.
 - `players`: `player_id`, `player`, `nickname`, `country`, `matches_played`, from `lineups`.
 
+### `shots_enriched` (derived; rebuilt by `uv run faa xg score`)
+One row per WC 2022 shot, excluding shootouts: 1,453 rows.
+- **Keys and context:** `shot_id` (the event UUID; joins to `events.id`), `match_id`, `competition_id`, `season_id`, `period`, `minute`, `team_id`, `player_id`, `has_360`.
+- **Outcome and xG:** `is_goal`, `statsbomb_xg` (StatsBomb's model), `xg` (our model; docs/models/xg/MODEL_CARD.md).
+- **Features:** every feature in `faa.models.xg.features`. These include `distance`, `angle`, `body_part`, `shot_type`, `technique`, `play_pattern`, `assist_type`, `assist_length`, the situation flags and the `ff_*` freeze-frame features.
+- **Frame:** coordinates are in the shooting team's frame (attacking x=120).
+
 ### Derived tables (to come)
-`shots_enriched` (xG features, Phase 1), `possessions` and `passes_enriched` (Phase 2, when the metrics need them).
+`possessions` and `passes_enriched` (Phase 2, when the metrics need them; ADR-013).
+
+## xG datasets (`data/xg/`, not in DuckDB)
+- `train_shots/<competition_id>_<season_id>.parquet`: shot contexts for 79 competition-seasons (every open-data competition except WC 2022). That is 99,411 shots from 3,897 matches, 65,125 of them men's. Each row holds the raw shot, key pass, previous events and 360 frame as JSON.
+- `test_shots.parquet`: the same for WC 2022, the held-out test set.
+- `train_features.parquet`, `test_features.parquet`: cached features for those shots.
+- **Known upstream issue:** StatsBomb's `three-sixty/3845506.json` (Women's Euro 2022) is corrupt, with NUL bytes partway through. That match's shots are kept but marked non-360.

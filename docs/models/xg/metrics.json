@@ -1,0 +1,502 @@
+{
+  "test_set": "FIFA World Cup 2022 (competition 43, season 106), shootouts excluded",
+  "pool": {
+    "shots": 99411,
+    "matches": 3897,
+    "by_gender": {
+      "male": 65125,
+      "female": 34286
+    }
+  },
+  "xgb_params": {
+    "n_estimators": 3000,
+    "learning_rate": 0.03,
+    "max_depth": 4,
+    "min_child_weight": 10,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "reg_lambda": 1.0,
+    "early_stopping_rounds": 100,
+    "eval_metric": "logloss",
+    "tree_method": "hist",
+    "enable_categorical": true,
+    "max_cat_to_onehot": 16,
+    "n_jobs": 4
+  },
+  "results": {
+    "statsbomb_xg": {
+      "test": {
+        "n_shots": 1453,
+        "goals": 169,
+        "xg_total": 155.8985419302,
+        "log_loss": 0.27145958681306404,
+        "brier": 0.07806881822957137,
+        "roc_auc": 0.8298862651846117,
+        "ece": 0.016580680921404
+      },
+      "test_non_penalty": {
+        "n_shots": 1430,
+        "goals": 152,
+        "xg_total": 137.87804193019997,
+        "log_loss": 0.2665049367538332,
+        "brier": 0.076191560236061,
+        "roc_auc": 0.8147753479943991,
+        "ece": 0.015616566637622379
+      }
+    },
+    "xgboost_main": {
+      "experiment": {
+        "name": "xgboost_main",
+        "model": "xgboost",
+        "feature_set": "freeze_frame",
+        "genders": [
+          "male"
+        ],
+        "min_season_year": null,
+        "only_360": false,
+        "note": "Men's pool, all seasons, freeze-frame features"
+      },
+      "n_train": 55327,
+      "n_val": 9798,
+      "validation": {
+        "n_shots": 9798,
+        "goals": 1075,
+        "xg_total": 1061.6162739249412,
+        "log_loss": 0.26419071782836673,
+        "brier": 0.0755350909357069,
+        "roc_auc": 0.8224327026385738,
+        "ece": 0.004661078076277543
+      },
+      "test": {
+        "n_shots": 1453,
+        "goals": 169,
+        "xg_total": 161.8923874301836,
+        "log_loss": 0.2641281749431306,
+        "brier": 0.07608380193301427,
+        "roc_auc": 0.8396122509170676,
+        "ece": 0.0127795951040968
+      },
+      "test_non_penalty": {
+        "n_shots": 1430,
+        "goals": 152,
+        "xg_total": 143.28525493573397,
+        "log_loss": 0.259650264791409,
+        "brier": 0.07447773010563569,
+        "roc_auc": 0.8254519808911951,
+        "ece": 0.01492255931147016
+      },
+      "info": {
+        "best_iteration": 462
+      }
+    },
+    "logistic_baseline": {
+      "experiment": {
+        "name": "logistic_baseline",
+        "model": "logistic",
+        "feature_set": "base",
+        "genders": [
+          "male"
+        ],
+        "min_season_year": null,
+        "only_360": false,
+        "note": "Location, body part, situation"
+      },
+      "n_train": 55327,
+      "n_val": 9798,
+      "validation": {
+        "n_shots": 9798,
+        "goals": 1075,
+        "xg_total": 1063.9649798322394,
+        "log_loss": 0.276046503725111,
+        "brier": 0.0788038473210264,
+        "roc_auc": 0.8026648075523409,
+        "ece": 0.0032291396998673245
+      },
+      "test": {
+        "n_shots": 1453,
+        "goals": 169,
+        "xg_total": 169.35378709649717,
+        "log_loss": 0.2744598579444614,
+        "brier": 0.07900157543964025,
+        "roc_auc": 0.8238032037456912,
+        "ece": 0.011612271179605907
+      },
+      "test_non_penalty": {
+        "n_shots": 1430,
+        "goals": 152,
+        "xg_total": 151.98905402606965,
+        "log_loss": 0.2694088828200757,
+        "brier": 0.07709086449937957,
+        "roc_auc": 0.8081680874722016,
+        "ece": 0.014601720739651911
+      },
+      "info": {}
+    },
+    "ablation_add_women": {
+      "experiment": {
+        "name": "ablation_add_women",
+        "model": "xgboost",
+        "feature_set": "freeze_frame",
+        "genders": [
+          "male",
+          "female"
+        ],
+        "min_season_year": null,
+        "only_360": false,
+        "note": "(a) add women's competitions"
+      },
+      "n_train": 84418,
+      "n_val": 14993,
+      "validation": {
+        "n_shots": 14993,
+        "goals": 1662,
+        "xg_total": 1612.138604574604,
+        "log_loss": 0.266110233481409,
+        "brier": 0.07598862025556576,
+        "roc_auc": 0.8204227481686551,
+        "ece": 0.005987503538003852
+      },
+      "test": {
+        "n_shots": 1453,
+        "goals": 169,
+        "xg_total": 164.46555253770202,
+        "log_loss": 0.26465046084822924,
+        "brier": 0.07643364401333334,
+        "roc_auc": 0.8397643274530406,
+        "ece": 0.014922409179939004
+      },
+      "test_non_penalty": {
+        "n_shots": 1430,
+        "goals": 152,
+        "xg_total": 146.01109066512436,
+        "log_loss": 0.26036535230277646,
+        "brier": 0.07488866699228619,
+        "roc_auc": 0.825328432583807,
+        "ece": 0.01606232645511106
+      },
+      "info": {
+        "best_iteration": 663
+      }
+    },
+    "ablation_2010_onwards": {
+      "experiment": {
+        "name": "ablation_2010_onwards",
+        "model": "xgboost",
+        "feature_set": "freeze_frame",
+        "genders": [
+          "male"
+        ],
+        "min_season_year": 2010,
+        "only_360": false,
+        "note": "(b) drop seasons before 2010"
+      },
+      "n_train": 50365,
+      "n_val": 8916,
+      "validation": {
+        "n_shots": 8916,
+        "goals": 961,
+        "xg_total": 958.2490724623203,
+        "log_loss": 0.2643936007281921,
+        "brier": 0.07593520133024358,
+        "roc_auc": 0.8207816339437954,
+        "ece": 0.007041862252021702
+      },
+      "test": {
+        "n_shots": 1453,
+        "goals": 169,
+        "xg_total": 160.91759939468466,
+        "log_loss": 0.26591675543310656,
+        "brier": 0.07653346399639373,
+        "roc_auc": 0.8370131246658925,
+        "ece": 0.01338620830268945
+      },
+      "test_non_penalty": {
+        "n_shots": 1430,
+        "goals": 152,
+        "xg_total": 142.47060430026613,
+        "log_loss": 0.2615432718784388,
+        "brier": 0.07496055025583578,
+        "roc_auc": 0.8224868215138786,
+        "ece": 0.015964957645937958
+      },
+      "info": {
+        "best_iteration": 431
+      }
+    },
+    "ablation_no_freeze_frame": {
+      "experiment": {
+        "name": "ablation_no_freeze_frame",
+        "model": "xgboost",
+        "feature_set": "base",
+        "genders": [
+          "male"
+        ],
+        "min_season_year": null,
+        "only_360": false,
+        "note": "(c1) no freeze-frame features"
+      },
+      "n_train": 55327,
+      "n_val": 9798,
+      "validation": {
+        "n_shots": 9798,
+        "goals": 1075,
+        "xg_total": 1064.856419290416,
+        "log_loss": 0.2720059960134448,
+        "brier": 0.07769807098689564,
+        "roc_auc": 0.8076909746753437,
+        "ece": 0.005308289820270179
+      },
+      "test": {
+        "n_shots": 1453,
+        "goals": 169,
+        "xg_total": 170.9934112150222,
+        "log_loss": 0.272947513167618,
+        "brier": 0.07873408414520001,
+        "roc_auc": 0.825365444524323,
+        "ece": 0.015419690156354216
+      },
+      "test_non_penalty": {
+        "n_shots": 1430,
+        "goals": 152,
+        "xg_total": 152.95313587971032,
+        "log_loss": 0.26861599344153586,
+        "brier": 0.07715076020543477,
+        "roc_auc": 0.8095734494687423,
+        "ece": 0.016281946054236458
+      },
+      "info": {
+        "best_iteration": 290
+      }
+    },
+    "ablation_360_matches_only": {
+      "experiment": {
+        "name": "ablation_360_matches_only",
+        "model": "xgboost",
+        "feature_set": "freeze_frame",
+        "genders": [
+          "male"
+        ],
+        "min_season_year": null,
+        "only_360": true,
+        "note": "(c2) train only on matches with 360 data"
+      },
+      "n_train": 4833,
+      "n_val": 842,
+      "validation": {
+        "n_shots": 842,
+        "goals": 89,
+        "xg_total": 94.10138212144375,
+        "log_loss": 0.2589458263132009,
+        "brier": 0.07318903200398118,
+        "roc_auc": 0.8181207753256636,
+        "ece": 0.02059013454017899
+      },
+      "test": {
+        "n_shots": 1453,
+        "goals": 169,
+        "xg_total": 161.03279741480947,
+        "log_loss": 0.27501474575798174,
+        "brier": 0.08026513962770992,
+        "roc_auc": 0.8302526313849103,
+        "ece": 0.017706903024574686
+      },
+      "test_non_penalty": {
+        "n_shots": 1430,
+        "goals": 152,
+        "xg_total": 144.18499912694097,
+        "log_loss": 0.27091034684238896,
+        "brier": 0.07877974389890287,
+        "roc_auc": 0.8150842187628696,
+        "ece": 0.01579151429704853
+      },
+      "info": {
+        "best_iteration": 170
+      }
+    },
+    "logistic_freeze_frame": {
+      "experiment": {
+        "name": "logistic_freeze_frame",
+        "model": "logistic",
+        "feature_set": "freeze_frame",
+        "genders": [
+          "male"
+        ],
+        "min_season_year": null,
+        "only_360": false,
+        "note": "Logistic with freeze-frame features"
+      },
+      "n_train": 55327,
+      "n_val": 9798,
+      "validation": {
+        "n_shots": 9798,
+        "goals": 1075,
+        "xg_total": 1062.6709550779492,
+        "log_loss": 0.26816774643142494,
+        "brier": 0.07642711403973068,
+        "roc_auc": 0.8147299440932685,
+        "ece": 0.004485471903537072
+      },
+      "test": {
+        "n_shots": 1453,
+        "goals": 169,
+        "xg_total": 160.25177798012356,
+        "log_loss": 0.2688784156501101,
+        "brier": 0.07773591942075499,
+        "roc_auc": 0.8383265129311139,
+        "ece": 0.01802789353460532
+      },
+      "test_non_penalty": {
+        "n_shots": 1430,
+        "goals": 152,
+        "xg_total": 141.65939991951785,
+        "log_loss": 0.2645414214573384,
+        "brier": 0.07617647000801525,
+        "roc_auc": 0.8240002882793839,
+        "ece": 0.01954085052496244
+      },
+      "info": {}
+    }
+  },
+  "comparisons_bootstrap_95ci": {
+    "xgboost_main_minus_statsbomb": {
+      "log_loss": {
+        "mean": -0.007133061902170459,
+        "ci_low": -0.014326680210458879,
+        "ci_high": 5.251221097845835e-05
+      },
+      "brier": {
+        "mean": -0.0019282948089201265,
+        "ci_low": -0.004116634473931134,
+        "ci_high": 0.00020587372760551788
+      }
+    },
+    "xgboost_main_minus_logistic_baseline": {
+      "log_loss": {
+        "mean": -0.01032403314287037,
+        "ci_low": -0.018153441621167696,
+        "ci_high": -0.002851331404238828
+      },
+      "brier": {
+        "mean": -0.002909792909639234,
+        "ci_low": -0.005370065552529143,
+        "ci_high": -0.0005939996998576652
+      }
+    }
+  },
+  "calibration_bins": {
+    "Our xG (XGBoost)": {
+      "mean_predicted": [
+        0.011563117979477122,
+        0.018915430247171284,
+        0.026464972836411978,
+        0.03469835104870385,
+        0.04647530183709901,
+        0.06035417380004093,
+        0.08420023923290187,
+        0.12458053405942587,
+        0.2106231497279529,
+        0.49823123894888777
+      ],
+      "observed_rate": [
+        0.0136986301369863,
+        0.02054794520547945,
+        0.03424657534246575,
+        0.027586206896551724,
+        0.034482758620689655,
+        0.041379310344827586,
+        0.08275862068965517,
+        0.16551724137931034,
+        0.21379310344827587,
+        0.5310344827586206
+      ],
+      "count": [
+        146,
+        146,
+        146,
+        145,
+        145,
+        145,
+        145,
+        145,
+        145,
+        145
+      ]
+    },
+    "Logistic baseline": {
+      "mean_predicted": [
+        0.012669832974680167,
+        0.023788079806346358,
+        0.034558043405115105,
+        0.04654475389805729,
+        0.0601625801435069,
+        0.07623943862135989,
+        0.09786659705281492,
+        0.13234043925635178,
+        0.19925811962302986,
+        0.4840395023932964
+      ],
+      "observed_rate": [
+        0.00684931506849315,
+        0.03424657534246575,
+        0.0136986301369863,
+        0.034482758620689655,
+        0.05517241379310345,
+        0.06206896551724138,
+        0.09655172413793103,
+        0.16551724137931034,
+        0.2,
+        0.496551724137931
+      ],
+      "count": [
+        146,
+        146,
+        146,
+        145,
+        145,
+        145,
+        145,
+        145,
+        145,
+        145
+      ]
+    },
+    "StatsBomb xG": {
+      "mean_predicted": [
+        0.009981085299315068,
+        0.021007021558219176,
+        0.02892812654109589,
+        0.03777382857241379,
+        0.047937278372413794,
+        0.06131987509655172,
+        0.07877476049655172,
+        0.11048116873103447,
+        0.19168599737931033,
+        0.4868600006896551
+      ],
+      "observed_rate": [
+        0.02054794520547945,
+        0.02054794520547945,
+        0.03424657534246575,
+        0.027586206896551724,
+        0.020689655172413793,
+        0.06206896551724138,
+        0.09655172413793103,
+        0.1310344827586207,
+        0.2482758620689655,
+        0.503448275862069
+      ],
+      "count": [
+        146,
+        146,
+        146,
+        145,
+        145,
+        145,
+        145,
+        145,
+        145,
+        145
+      ]
+    }
+  }
+}
