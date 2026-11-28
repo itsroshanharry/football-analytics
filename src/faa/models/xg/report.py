@@ -18,7 +18,15 @@ import polars as pl
 
 from faa.models.xg.dataset import assert_no_test_leakage, featurize
 from faa.models.xg.metrics import bootstrap_diff, calibration_bins, score
-from faa.models.xg.train import ABLATIONS, BASELINE, MAIN, XGB_PARAMS, run_experiment, save_model
+from faa.models.xg.train import (
+    ABLATIONS,
+    BASELINE,
+    MAIN,
+    XGB_PARAMS,
+    run_experiment,
+    save_model,
+    size_matched_controls,
+)
 
 
 def load_features(contexts: list[Path], cache: Path, rebuild: bool = False) -> pl.DataFrame:
@@ -100,6 +108,27 @@ def run_all(
         if exp in (MAIN, BASELINE):
             save_model(fitted, artifacts_dir / f"{exp.name}.joblib")
 
+    # Era ablations vs random twins: separates "older football" from "less data".
+    era_controls: dict[str, Any] = {}
+    for era in [a for a in ABLATIONS if a.min_season_year is not None]:
+        twins = size_matched_controls(pool, era)
+        twin_scores = [run_experiment(pool, test, t)[0].test.log_loss for t in twins]
+        era_ll = results[era.name]["test"]["log_loss"]
+        era_controls[era.name] = {
+            "matches_kept": twins[0].keep_matches,
+            "era_log_loss": era_ll,
+            "random_twin_log_losses": twin_scores,
+            "random_twin_mean": float(np.mean(twin_scores)),
+            "random_twin_sd": float(np.std(twin_scores, ddof=1)),
+            "era_minus_main_bootstrap": bootstrap_diff(
+                y, preds[era.name], preds[MAIN.name], groups
+            ),
+        }
+        progress(
+            f"{era.name}: {era_ll:.4f} vs random twins {np.mean(twin_scores):.4f} "
+            f"(sd {np.std(twin_scores, ddof=1):.4f})"
+        )
+
     comparisons = {
         "xgboost_main_minus_statsbomb": bootstrap_diff(y, preds[MAIN.name], sb, groups),
         "xgboost_main_minus_logistic_baseline": bootstrap_diff(
@@ -125,6 +154,7 @@ def run_all(
         "xgb_params": XGB_PARAMS,
         "results": results,
         "comparisons_bootstrap_95ci": comparisons,
+        "era_controls": era_controls,
         "calibration_bins": calibration,
     }
     docs_dir.mkdir(parents=True, exist_ok=True)

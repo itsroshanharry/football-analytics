@@ -50,6 +50,9 @@ class Experiment:
     genders: tuple[str, ...] = ("male",)
     min_season_year: int | None = None
     only_360: bool = False
+    # Size-matched control: keep this many randomly chosen matches (after the filters).
+    keep_matches: int | None = None
+    subset_seed: int = 0
     note: str = ""
 
 
@@ -65,7 +68,30 @@ def select_training(df: pl.DataFrame, exp: Experiment) -> pl.DataFrame:
         out = out.filter(years >= exp.min_season_year)
     if exp.only_360:
         out = out.filter(pl.col("has_360"))
+    if exp.keep_matches is not None:
+        ids = np.array(sorted(out["match_id"].unique().to_list()))
+        rng = np.random.default_rng(exp.subset_seed)
+        kept = rng.choice(ids, size=min(exp.keep_matches, len(ids)), replace=False)
+        out = out.filter(pl.col("match_id").is_in(kept.tolist()))
     return out
+
+
+def size_matched_controls(
+    pool: pl.DataFrame, era: Experiment, seeds: range = range(5)
+) -> list[Experiment]:
+    """Random-subset twins of an era ablation: the same number of matches dropped, but
+    at random. If the era model scores like its twins, the effect is data size, not era."""
+    n_matches = select_training(pool, era)["match_id"].n_unique()
+    return [
+        replace(
+            MAIN,
+            name=f"{era.name}_random_twin_seed{seed}",
+            keep_matches=n_matches,
+            subset_seed=seed,
+            note=f"Control for {era.name}: {n_matches} random matches",
+        )
+        for seed in seeds
+    ]
 
 
 def split_by_match(
@@ -219,6 +245,12 @@ ABLATIONS = [
         name="ablation_2010_onwards",
         min_season_year=2010,
         note="(b) drop seasons before 2010",
+    ),
+    replace(
+        MAIN,
+        name="ablation_2000_onwards",
+        min_season_year=2000,
+        note="(b2) drop seasons before 2000",
     ),
     replace(
         MAIN,

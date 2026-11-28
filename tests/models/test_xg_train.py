@@ -64,3 +64,16 @@ def test_to_pandas_features_types() -> None:
     x = to_pandas_features(df, ["distance", "first_time", "body_part"])
     assert str(x["body_part"].dtype) == "category"
     assert x["first_time"].tolist() == [1.0, 0.0]
+
+
+def test_keep_matches_and_size_matched_controls() -> None:
+    from faa.models.xg.train import size_matched_controls
+
+    pool = _pool()
+    kept = select_training(pool, Experiment("x", keep_matches=2, subset_seed=1))
+    assert kept["match_id"].n_unique() == 2
+    era = Experiment("era", min_season_year=2010)  # keeps men's matches 2, 3, 4
+    twins = size_matched_controls(pool, era, seeds=range(3))
+    assert [t.keep_matches for t in twins] == [3, 3, 3]
+    assert len({t.subset_seed for t in twins}) == 3
+    assert all(t.min_season_year is None for t in twins)  # random, not era-filtered
