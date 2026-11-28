@@ -57,6 +57,16 @@ class ToolSpec:
     input_schema: dict[str, Any]  # JSON Schema for the arguments
     strict: bool = False
 
+    def validate_args(self, args: dict[str, Any]) -> list[str]:
+        """Problems with a call's arguments against `input_schema` (empty if valid)."""
+        from jsonschema import Draft202012Validator
+
+        validator = Draft202012Validator(self.input_schema)
+        return [
+            f"{'/'.join(map(str, e.absolute_path)) or 'arguments'}: {e.message}"
+            for e in validator.iter_errors(args)
+        ]
+
 
 # --- One request / response -----------------------------------------------------------
 
