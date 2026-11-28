@@ -1,0 +1,67 @@
+# Findings log
+
+Everything we have learned so far, in one place: the data, the models, the LLMs and the process. Each entry gives the evidence and links to the full record. Decisions taken because of a finding live in [DECISIONS.md](DECISIONS.md). Newest sections are added at the bottom.
+
+Data: StatsBomb.
+
+---
+
+## 1. StatsBomb open data (Phase 0–1, 2026-11-28)
+
+| # | Finding | Evidence | Where |
+|---|---|---|---|
+| D1 | The repository moved from `statsbomb/open-data` to `hudl/open-data`. The old URL redirects. | `competitions.json` and the README fetched from both | ADR-003, ADR-011 |
+| D2 | WC 2022 is complete: 64 matches, all with 360 data, 2022-11-20 to 2022-12-18. | `uv run faa scope` | ADR-001 |
+| D3 | **Every location is in the acting team's frame,** attacking towards x = 120 in every period. There is no half-time flip to undo. Defensive events sit in the defender's own half. | Shots have x ≥ 89 in periods 1–4; goalkeeper events x ≈ 1–11; clearances median x ≈ 13 | DATA_DICTIONARY.md |
+| D4 | **Shot freeze-frames exist for every non-penalty shot, in every competition back to 1974.** 360 data is separate and covers only recent tournaments (236 men's matches outside WC 2022). | Checked PL 2015/16, La Liga 2004/05, WC 2018, WWC 2019, WC 1974; 99% of pool shots have one | ADR-012 |
+| D5 | Penalty shootouts are recorded as period 5. Match scores exclude them (the final is 3–3). | WC 2022 final events and matches | ADR-012 |
+| D6 | Goals counted from events (`Shot` + `Goal`, plus `Own Goal For`, periods 1–4) **equal the official score in all 64 WC 2022 matches**: 172 goals. | Reconciliation query after ingest | DATA_DICTIONARY.md |
+| D7 | **An upstream file is corrupt:** `three-sixty/3845506.json` (Women's Euro 2022) contains NUL bytes partway through and never parses. Every download is byte-identical. | Failed at the same byte (2,637,824) on repeated downloads | dataset.py, DATA_DICTIONARY.md |
+| D8 | A dropped connection can return HTTP 200 with a truncated body. A download only counts once it parses. | First pool build stopped at 76/79 | `ingest/source.py` |
+| D9 | **The open data is broad but uneven.** 79 competition-seasons, but many are a single match: 18 Champions League finals, and the 1958–1990 World Cups at 1–6 matches each. Some La Liga seasons cover Barcelona's matches only. The four full 2015/16 leagues (PL, La Liga, Serie A, Ligue 1) give 38,772 of the 65,125 men's shots. Pre-2000 data is 35 matches and 1,204 shots (~2%). | Pool statistics | MODEL_CARD.md |
+| D10 | WC 2022 scale: 234,637 events, 1,494 shots (41 in shootouts), 3.08M player positions in 360 frames. Full ingest takes 76 s (51 s from cache). | `uv run faa ingest` | DATA_DICTIONARY.md |
+
+## 2. xG model (Phase 1, 2026-11-28)
+
+Test set: all 1,453 WC 2022 shots (169 goals), never used for training or tuning. Full numbers: [models/xg/metrics.json](models/xg/metrics.json) and [models/xg/MODEL_CARD.md](models/xg/MODEL_CARD.md).
+
+| # | Finding | Evidence |
+|---|---|---|
+| X1 | **Our XGBoost xG is on par with StatsBomb's xG**, with a slightly better point estimate that is not significant at 95%. | Log loss 0.2641 vs 0.2715; Brier 0.0761 vs 0.0781; AUC 0.840 vs 0.830. Match-bootstrap 95% CI on the log-loss gap: [−0.0143, +0.0001] |
+| X2 | XGBoost beats the logistic-regression baseline significantly. | 0.2641 vs 0.2745; CI [−0.0182, −0.0029] |
+| X3 | **Freeze-frame features (keeper and defender positions) are the biggest single gain.** | Removing them: 0.2729 (+0.009). They help the logistic model too (0.2745 → 0.2689) |
+| X4 | Adding women's competitions (+29k shots) doesn't help on a men's tournament. | 0.2647 vs 0.2641 |
+| X5 | **Older seasons have no detectable effect, positive or negative.** Dropping them scores like dropping the same number of random matches. | Pre-2010: 0.2659 vs random twins 0.2652 ± 0.0007. Pre-2000: 0.2649 vs 0.2641 ± 0.0018. Both bootstrap CIs against the main model include 0 |
+| X6 | Training only on matches with 360 data is worse, because too little data is left. | 4.8k shots → 0.2750 |
+| X7 | No overfitting, and the model generalises to the tournament. | Validation log loss (other competitions) 0.2642 ≈ test 0.2641 |
+| X8 | **All models are well calibrated.** StatsBomb's xG under-predicts on WC 2022 in the 0.1–0.25 range. Both models' totals are below the 169 goals: ours 161.9, StatsBomb's 155.9. | Calibration plot; ECE 0.013 (ours), 0.017 (StatsBomb) |
+| X9 | Training is deterministic and cheap: 7 models plus 10 controls in about 60 s on CPU. | Retrain reproduced identical metrics |
+| X10 | Differences under about 0.007 log loss are within noise on a 1,453-shot test set. Claims must use the bootstrap, not point estimates. | Bootstrap CI widths |
+
+**Interview-safe wording:** "Trained and calibrated an XGBoost xG model on about 65k shots from other competitions. It performs on par with StatsBomb's commercial xG on the held-out 2022 World Cup (log loss 0.264 vs 0.272; the bootstrap CI includes zero). Ablations showed that keeper and defender positions drive the gain. Size-matched controls showed no era effect from older seasons."
+
+## 3. LLMs on Prime Inference (Phase 0, 2026-11-28)
+
+Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
+
+| # | Finding | Evidence |
+|---|---|---|
+| L1 | Prime's OpenAI-compatible endpoint supports tool calling and JSON-schema output for all 12 hosted models probed. No tool call came back with invalid JSON. | 5-case probe, about $0.01 in total |
+| L2 | **Reported reasoning-token counts can't be trusted. Use billed `output_tokens`.** | `qwen3.5-9b` used all 2,048 tokens and reported 0 reasoning tokens; gemma-26b and qwen3.6-35b similar |
+| L3 | Token-hungry models are expensive in practice despite low list prices. | `qwen3.6-35b-a3b`: 1,030 tokens for one JSON label; 4.3× DeepSeek's output tokens |
+| L4 | **The no-invented-numbers check catches real hallucinations.** `ripple-65b` added "(a 1–1 draw)" from memory. The score was correct but did not come from a tool. | `grounded_answer` probe |
+| L5 | Probe fixtures must be fair and internally consistent. A missing lookup step and a 7-shot result listing 2 event IDs both caused false failures. DeepSeek correctly flagged the inconsistent provenance. | Probe reruns |
+| L6 | Agent traffic is input-heavy (tool definitions and results), so input price dominates. DeepSeek v4.1 flash is about 3.5× cheaper per eval question than gpt-oss-120b. | Projected 300-question run: ~$0.29 vs ~$1.00 |
+| L7 | Whether models honour `reasoning_effort` is **not yet verified**. It is sent on every call. | Open item: low-vs-high probe |
+| L8 | From the owner's earlier pycode-rl pilot: a run costed from DeepSeek's usage used 2.5× more tokens on `qwen3.6-35b-a3b` and was stopped at 33/80, heading for $1.3–1.5. Its 0.15 score came from truncation, not task difficulty. Our probe reproduced the token gap for about $0.002. | NOTES.md (pycode-rl); this probe |
+
+## 4. Process and environment
+
+| # | Finding | What we do now |
+|---|---|---|
+| P1 | Probe every LLM cheaply before real use. Project costs only from that model's own probe usage. | `faa llm probe`; ask before any run above $1 (CLAUDE.md, ADR-009) |
+| P2 | Training numbers need a fair control before they become claims (see X5). | Size-matched controls and match bootstrap in `faa xg train` |
+| P3 | On Windows, `uv add` fails while a `faa` command is running, because `faa.exe` is locked. | Install packages before or after long jobs |
+| P4 | Windows CLIs can crash printing symbols. | Set `PYTHONUTF8=1` |
+| P5 | Real StatsBomb files must never be committed, including as test fixtures. | Tests use invented fixtures (`tests/fixtures.py`) |
+| P6 | Pre-commit hooks can fix files during a failed commit, and the fix then rides along with the next commit. | Re-stage and check `git show --stat` before pushing |

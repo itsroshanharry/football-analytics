@@ -12,6 +12,7 @@ An AI analyst assistant for a football club's analysis department: it ingests St
 5. **No logic in notebooks.** Notebooks import from `src/faa`.
 6. **Never commit secrets or data.** Keys go in `.env` (see `.env.example`); `data/` is git-ignored.
 7. **Log decisions** (and any change to acceptance targets) in `docs/DECISIONS.md`.
+   Record what we learn (data quirks, model results, LLM behaviour, process lessons) with its evidence in `docs/FINDINGS.md`.
 8. **Follow the StatsBomb open data licence:** state "Data: StatsBomb" and use the StatsBomb Media Pack logo on every chart, report, the UI and the README.
 9. **Data scope:** the product (app DB, reports, agent, evals) covers **FIFA World Cup 2022 only**. Models (xG etc.) train on pooled shots from many competitions, and **WC 2022 is always the held-out test set**. Never train or tune on WC 2022 data.
 
