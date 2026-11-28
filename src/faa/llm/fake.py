@@ -40,3 +40,16 @@ class ScriptedLLMClient:
         if not self.responses:
             raise RuntimeError("ScriptedLLMClient ran out of scripted responses")
         return self.responses.pop(0)
+
+    async def acomplete(
+        self,
+        messages: Sequence[Message],
+        *,
+        system: str | None = None,
+        tools: Sequence[ToolSpec] | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        effort: Effort | None = None,
+        json_schema: dict[str, Any] | None = None,
+    ) -> LLMResponse:
+        return self.complete(messages, system=system, tools=tools)

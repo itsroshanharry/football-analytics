@@ -116,8 +116,7 @@ def get_llm_client(
         pricing=pricing,
         defaults=defaults,
         max_tokens_param=cfg.max_tokens_param,
-        supports_reasoning_effort=cfg.supports_reasoning_effort,
-        default_headers=headers,
+        headers=headers,
         max_retries=s.llm_max_retries,
         timeout_s=s.llm_timeout_s,
     )

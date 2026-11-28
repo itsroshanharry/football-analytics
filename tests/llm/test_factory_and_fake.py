@@ -52,7 +52,7 @@ def test_switch_provider_by_spec_only() -> None:
     assert claude.pricing is not None  # static price table
     oai = get_llm_client("openai:gpt-5-mini", settings=s, pricing=PRICE)
     assert isinstance(oai, OpenAICompatClient)
-    assert oai._max_tokens_param == "max_completion_tokens"
+    assert oai.max_tokens_param == "max_completion_tokens"
 
 
 def test_generation_defaults_come_from_settings() -> None:

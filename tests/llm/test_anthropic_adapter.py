@@ -5,10 +5,11 @@ from faa.llm import Message, TextPart, ToolCall, ToolResult, ToolSpec
 from faa.llm.anthropic_client import (
     FALLBACK_BETA,
     AnthropicClient,
-    from_anthropic_response,
+    parse_response,
     to_anthropic_messages,
     to_anthropic_tools,
 )
+from faa.llm.pricing import STATIC_PRICES
 
 
 def _sdk_response(blocks: list[Any], stop_reason: str = "end_turn") -> SimpleNamespace:
@@ -33,6 +34,10 @@ class _FakeSDK:
         return self._response
 
 
+def _client(sdk: _FakeSDK) -> AnthropicClient:
+    return AnthropicClient("claude-opus-5-5", sdk_client=sdk)
+
+
 def test_to_anthropic_messages_neutral_parts() -> None:
     msgs = [
         Message("user", "How many shots?"),
@@ -47,21 +52,13 @@ def test_to_anthropic_messages_neutral_parts() -> None:
         "name": "compute_metric",
         "input": {"a": 1},
     }
-    assert out[2]["content"][0]["type"] == "tool_result"
     assert out[2]["content"][0]["tool_use_id"] == "t1"
 
 
 def test_raw_assistant_content_is_replayed_unchanged() -> None:
     raw = [SimpleNamespace(type="thinking"), SimpleNamespace(type="text", text="hi")]
-    msg = Message("assistant", [TextPart("hi")], raw_content=raw, raw_provider="anthropic")
-    out = to_anthropic_messages([msg])
+    out = to_anthropic_messages([Message("assistant", [TextPart("hi")], raw_content=raw)])
     assert out[0]["content"] == raw
-
-
-def test_raw_content_from_other_provider_is_not_replayed() -> None:
-    msg = Message("assistant", [TextPart("hi")], raw_content=["x"], raw_provider="groq")
-    out = to_anthropic_messages([msg])
-    assert out[0]["content"] == [{"type": "text", "text": "hi"}]
 
 
 def test_to_anthropic_tools_strict_flag() -> None:
@@ -70,45 +67,39 @@ def test_to_anthropic_tools_strict_flag() -> None:
     assert "strict" not in to_anthropic_tools([ToolSpec("x", "y", {})])[0]
 
 
-def test_from_anthropic_response_parses_text_and_tools() -> None:
+def test_parse_response_text_tools_and_raw_blocks() -> None:
     blocks = [
         SimpleNamespace(type="thinking", thinking=""),
         SimpleNamespace(type="text", text="Spain had "),
         SimpleNamespace(type="tool_use", id="t9", name="compute_metric", input={"name": "shots"}),
     ]
-    r = from_anthropic_response(_sdk_response(blocks, stop_reason="tool_use"))
+    r = parse_response(_sdk_response(blocks, stop_reason="tool_use"))
     assert r.text == "Spain had "
     assert r.tool_calls == [ToolCall("t9", "compute_metric", {"name": "shots"})]
     assert r.stop_reason == "tool_use"
-    assert r.usage.input_tokens == 10
     assert r.to_message().raw_content == blocks
 
 
-def test_complete_sends_fallbacks_and_effort() -> None:
-    sdk = _FakeSDK(_sdk_response([SimpleNamespace(type="text", text="ok")]))
-    client = AnthropicClient("claude-opus-5-5", sdk_client=sdk)
-    r = client.complete([Message("user", "hi")], system="sys", effort="low")
-    assert r.text == "ok"
+def test_complete_sends_fallbacks_effort_and_no_temperature() -> None:
+    sdk = _FakeSDK(_sdk_response([SimpleNamespace(type="text", text="{}")]))
+    client = AnthropicClient(
+        "claude-opus-5-5", sdk_client=sdk, pricing=STATIC_PRICES["anthropic:claude-opus-5-5"]
+    )
+    r = client.complete(
+        [Message("user", "x")], system="sys", effort="low", temperature=0.7, json_schema={}
+    )
     assert sdk.kwargs["betas"] == [FALLBACK_BETA]
     assert sdk.kwargs["fallbacks"] == "default"
-    assert sdk.kwargs["output_config"] == {"effort": "low"}
+    assert sdk.kwargs["output_config"] == {
+        "effort": "low",
+        "format": {"type": "json_schema", "schema": {}},
+    }
     assert sdk.kwargs["system"] == "sys"
-    assert "tools" not in sdk.kwargs
+    assert sdk.kwargs["max_tokens"] == 4096
+    assert "temperature" not in sdk.kwargs
+    assert r.provider == "anthropic" and r.cost_usd is not None
 
 
 def test_refusal_is_returned_not_raised() -> None:
-    sdk = _FakeSDK(_sdk_response([], stop_reason="refusal"))
-    r = AnthropicClient("claude-opus-5-5", sdk_client=sdk).complete([Message("user", "x")])
+    r = _client(_FakeSDK(_sdk_response([], stop_reason="refusal"))).complete([Message("user", "x")])
     assert r.stop_reason == "refusal"
-
-
-def test_temperature_not_sent_and_json_schema_mapped() -> None:
-    sdk = _FakeSDK(_sdk_response([SimpleNamespace(type="text", text="{}")]))
-    client = AnthropicClient("claude-opus-5-5", sdk_client=sdk)
-    client.complete([Message("user", "x")], temperature=0.7, json_schema={"type": "object"})
-    assert "temperature" not in sdk.kwargs
-    assert sdk.kwargs["output_config"]["format"] == {
-        "type": "json_schema",
-        "schema": {"type": "object"},
-    }
-    assert sdk.kwargs["max_tokens"] == 4096

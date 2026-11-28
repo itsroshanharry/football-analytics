@@ -1,10 +1,23 @@
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
-from faa.llm import GenerationDefaults, Message, TextPart, ToolCall, ToolResult, ToolSpec
+import httpx2
+import openai
+import pytest
+
+from faa.llm import (
+    GenerationDefaults,
+    LLMProviderError,
+    Message,
+    TextPart,
+    ToolCall,
+    ToolResult,
+    ToolSpec,
+)
 from faa.llm.openai_compat import (
     OpenAICompatClient,
-    from_openai_response,
+    parse_response,
     parse_usage,
     to_openai_messages,
     to_openai_tools,
@@ -35,14 +48,29 @@ def _tc(id_: str, name: str, args: str) -> Any:
 
 
 class _FakeSDK:
-    def __init__(self, response: Any) -> None:
+    """Stands in for openai.OpenAI / AsyncOpenAI; records the create() kwargs."""
+
+    def __init__(
+        self, response: Any = None, error: Exception | None = None, is_async: bool = False
+    ):
         self.kwargs: dict[str, Any] = {}
-        self._response = response
-        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+        self._response, self._error = response, error
+        create = self._acreate if is_async else self._create
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
 
     def _create(self, **kwargs: Any) -> Any:
         self.kwargs = kwargs
+        if self._error:
+            raise self._error
         return self._response
+
+    async def _acreate(self, **kwargs: Any) -> Any:
+        return self._create(**kwargs)
+
+
+def _client(sdk: Any = None, asdk: Any = None, **kw: Any) -> OpenAICompatClient:
+    args: dict[str, Any] = {"provider": "prime", "model": "m", "base_url": "x", "api_key": "k"}
+    return OpenAICompatClient(**(args | kw), sdk_client=sdk, async_sdk_client=asdk)
 
 
 def test_to_openai_messages_full_tool_turn() -> None:
@@ -63,17 +91,12 @@ def test_to_openai_messages_full_tool_turn() -> None:
 
 def test_to_openai_tools() -> None:
     defs = to_openai_tools([ToolSpec("t", "d", {"type": "object"}, strict=True)])
-    assert defs == [
-        {
-            "type": "function",
-            "function": {
-                "name": "t",
-                "description": "d",
-                "parameters": {"type": "object"},
-                "strict": True,
-            },
-        }
-    ]
+    assert defs[0]["function"] == {
+        "name": "t",
+        "description": "d",
+        "parameters": {"type": "object"},
+        "strict": True,
+    }
 
 
 def test_parse_usage_excludes_cached_from_input() -> None:
@@ -87,32 +110,28 @@ def test_parse_usage_excludes_cached_from_input() -> None:
     assert parse_usage(None).input_tokens == 0
 
 
-def test_from_openai_response_cost_truncation_and_bad_args() -> None:
+def test_parse_response_truncation_and_bad_tool_json() -> None:
     calls = [_tc("a", "compute_metric", '{"name": "xg"}'), _tc("b", "list_matches", "{oops")]
-    r = from_openai_response(
-        _response(None, calls, finish="length"),
-        provider="prime",
-        pricing=ModelPricing(0.35, 0.75),
-        latency_s=1.5,
-    )
+    r = parse_response(_response(None, calls, finish="length"))
     assert r.truncated
     assert r.tool_calls[0].arguments == {"name": "xg"}
     assert r.tool_calls[1].parse_error and r.tool_calls[1].arguments == {}
-    assert r.cost_usd is not None
-    assert abs(r.cost_usd - (100 * 0.35 + 50 * 0.75) / 1e6) < 1e-12
+
+
+def test_complete_adds_cost_latency_provider() -> None:
+    client = _client(_FakeSDK(_response("ok")), pricing=ModelPricing(0.35, 0.75))
+    r = client.complete([Message("user", "hi")])
+    assert (r.text, r.provider) == ("ok", "prime")
+    assert r.latency_s is not None
+    assert r.cost_usd == pytest.approx((100 * 0.35 + 50 * 0.75) / 1e6)
 
 
 def test_complete_sends_explicit_caps_and_effort() -> None:
     sdk = _FakeSDK(_response("ok"))
-    client = OpenAICompatClient(
-        provider="prime",
-        model="openai/gpt-oss-120b",
-        base_url="x",
-        api_key="k",
-        defaults=GenerationDefaults(max_tokens=777, temperature=0.0, effort="xhigh"),
-        sdk_client=sdk,
+    defaults = GenerationDefaults(max_tokens=777, temperature=0.0, effort="xhigh")
+    _client(sdk, defaults=defaults).complete(
+        [Message("user", "hi")], json_schema={"type": "object"}
     )
-    client.complete([Message("user", "hi")], json_schema={"type": "object"})
     assert sdk.kwargs["max_tokens"] == 777
     assert sdk.kwargs["temperature"] == 0.0  # always explicit
     assert sdk.kwargs["extra_body"] == {"reasoning_effort": "high"}
@@ -122,15 +141,22 @@ def test_complete_sends_explicit_caps_and_effort() -> None:
 
 def test_complete_uses_provider_max_tokens_param() -> None:
     sdk = _FakeSDK(_response("ok"))
-    client = OpenAICompatClient(
-        provider="openai",
-        model="m",
-        base_url="x",
-        api_key="k",
-        max_tokens_param="max_completion_tokens",
-        sdk_client=sdk,
-    )
+    client = _client(sdk, max_tokens_param="max_completion_tokens")
     client.complete([Message("user", "hi")], max_tokens=50, temperature=0.5)
     assert sdk.kwargs["max_completion_tokens"] == 50
     assert sdk.kwargs["temperature"] == 0.5
     assert "max_tokens" not in sdk.kwargs
+
+
+def test_sdk_errors_become_provider_errors() -> None:
+    err = openai.APIConnectionError(request=httpx2.Request("POST", "http://x"))
+    with pytest.raises(LLMProviderError) as exc:
+        _client(_FakeSDK(error=err)).complete([Message("user", "hi")])
+    assert exc.value.retryable
+
+
+def test_acomplete_uses_async_sdk() -> None:
+    asdk = _FakeSDK(_response("async ok"), is_async=True)
+    r = asyncio.run(_client(asdk=asdk).acomplete([Message("user", "hi")], max_tokens=9))
+    assert r.text == "async ok"
+    assert asdk.kwargs["max_tokens"] == 9
