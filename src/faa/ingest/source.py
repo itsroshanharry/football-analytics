@@ -46,13 +46,23 @@ class OpenData:
         if cached and cached.exists():
             with gzip.open(cached, "rb") as f:
                 return json.loads(f.read())
-        body = self._download(path)
+        # A dropped connection can deliver a truncated body with status 200, so a
+        # download only counts once it parses; corrupt files never reach the cache.
+        for attempt in range(self.retries + 1):
+            body = self._download(path)
+            try:
+                data = json.loads(body)
+                break
+            except json.JSONDecodeError:
+                if attempt == self.retries:
+                    raise
+                time.sleep(2**attempt)
         if cached:
             cached.parent.mkdir(parents=True, exist_ok=True)
             tmp = cached.with_suffix(".tmp")
             tmp.write_bytes(gzip.compress(body))
             tmp.replace(cached)  # atomic: no half-written cache files
-        return json.loads(body)
+        return data
 
     def _download(self, path: str) -> bytes:
         url = f"{self.base_url}/{path}"

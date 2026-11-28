@@ -1,3 +1,4 @@
+import gzip
 import json
 from pathlib import Path
 
@@ -37,6 +38,24 @@ def test_retries_server_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     replies = iter([httpx.Response(503), httpx.Response(429), httpx.Response(200, content=b"[]")])
     src = OpenData("https://x", client=_client(lambda r: next(replies)), retries=3)
     assert src.lineups(1) == []
+
+
+def test_truncated_body_is_retried_and_never_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("faa.ingest.source.time.sleep", lambda s: None)
+    replies = iter(
+        [httpx.Response(200, content=b'[{"a": 1}, {"b"'), httpx.Response(200, content=b"[]")]
+    )
+    src = OpenData("https://x", cache_dir=tmp_path, client=_client(lambda r: next(replies)))
+    assert src.frames(7) == []
+    with gzip.open(tmp_path / "three-sixty/7.json.gz", "rb") as f:
+        assert f.read() == b"[]"
+    always_bad = OpenData(
+        "https://x", client=_client(lambda r: httpx.Response(200, content=b"[")), retries=1
+    )
+    with pytest.raises(json.JSONDecodeError):
+        always_bad.events(1)
 
 
 def test_gives_up_after_retries(monkeypatch: pytest.MonkeyPatch) -> None:
