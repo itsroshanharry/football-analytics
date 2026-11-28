@@ -1,0 +1,74 @@
+[project]
+name = "faa"
+version = "0.1.0"
+description = "Football Analyst Agent: verified, evidence-cited analytics over StatsBomb event data"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "typer>=0.12",
+    "statsbombpy>=1.13",
+    "duckdb>=1.1",
+    "polars>=1.5",
+    "pandas>=2.2",
+    "pyarrow>=17",
+    "matplotlib>=3.9",
+    "pillow>=10.4",
+    "anthropic>=0.60",
+]
+
+[project.optional-dependencies]
+# Alternative LLM providers (adapters are stubs until needed).
+groq = ["groq>=0.11"]
+azure = ["openai>=1.40"]
+
+[project.scripts]
+faa = "faa.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pre-commit>=3.8",
+    "pandas-stubs>=2.2",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/faa"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "network: test needs internet access (deselect with -m 'not network')",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "PTH", "RUF", "N"]
+
+[tool.ruff.lint.per-file-ignores]
+"notebooks/*" = ["E402"]
+
+[tool.mypy]
+python_version = "3.11"
+mypy_path = "src"
+packages = ["faa"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+ignore_missing_imports = true
+
+# Strict typing where correctness matters most (PLAN.md §9).
+[[tool.mypy.overrides]]
+module = ["faa.metrics.*", "faa.tools.*", "faa.agent.*", "faa.llm.*", "faa.attribution"]
+strict = true

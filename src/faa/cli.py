@@ -1,0 +1,52 @@
+"""`faa` command-line entry point. Commands are added as each phase lands."""
+
+from __future__ import annotations
+
+import warnings
+
+import typer
+
+from faa import __version__
+from faa.config import WC2022_COMPETITION_ID, WC2022_EXPECTED_MATCHES, WC2022_SEASON_ID
+
+app = typer.Typer(help="Football Analyst Agent (data: StatsBomb).", no_args_is_help=True)
+
+
+@app.callback()
+def main() -> None:
+    """Football Analyst Agent CLI."""
+
+
+@app.command()
+def version() -> None:
+    """Print the package version."""
+    typer.echo(__version__)
+
+
+@app.command()
+def scope(
+    competition: int = typer.Option(WC2022_COMPETITION_ID, help="StatsBomb competition_id"),
+    season: int = typer.Option(WC2022_SEASON_ID, help="StatsBomb season_id"),
+) -> None:
+    """Check match count and 360 coverage for a competition-season (network)."""
+    from faa.ingest.catalog import fetch_coverage
+
+    with warnings.catch_warnings():
+        # statsbombpy warns about missing credentials when using open data.
+        warnings.simplefilter("ignore")
+        cov = fetch_coverage(competition, season)
+
+    typer.echo(f"competition_id={cov.competition_id} season_id={cov.season_id}")
+    typer.echo(f"matches={cov.n_matches} with_360={cov.n_with_360} full_360={cov.full_360}")
+    typer.echo(f"dates={cov.first_date}..{cov.last_date}")
+    for stage, n in sorted(cov.stages.items(), key=lambda kv: -kv[1]):
+        typer.echo(f"  {stage}: {n}")
+    if (competition, season) == (WC2022_COMPETITION_ID, WC2022_SEASON_ID) and (
+        cov.n_matches != WC2022_EXPECTED_MATCHES or not cov.full_360
+    ):
+        typer.echo("WARNING: WC 2022 coverage differs from the logged scope decision.", err=True)
+        raise typer.Exit(code=1)
+
+
+if __name__ == "__main__":
+    app()

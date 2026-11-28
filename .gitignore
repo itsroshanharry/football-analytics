@@ -1,0 +1,45 @@
+# Data — never commit StatsBomb data or derived stores (StatsBomb licence §1.2.1)
+data/
+*.duckdb
+*.duckdb.wal
+*.parquet
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Model artefacts (downloaded from Kaggle/Colab; publish via releases if needed)
+artifacts/
+*.pt
+*.joblib
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Agent traces and eval scratch (baseline.json IS committed)
+logs/
+evals/results/*
+!evals/results/baseline.json
+!evals/results/.gitkeep
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Frontend
+frontend/node_modules/
+frontend/.next/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
