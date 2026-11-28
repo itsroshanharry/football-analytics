@@ -45,5 +45,36 @@ def scope(
         raise typer.Exit(code=1)
 
 
+@app.command()
+def ingest(
+    competition: int = typer.Option(WC2022_COMPETITION_ID, help="StatsBomb competition_id"),
+    season: int = typer.Option(WC2022_SEASON_ID, help="StatsBomb season_id"),
+    match: int | None = typer.Option(None, help="Ingest only this match"),
+) -> None:
+    """Ingest a competition-season (default WC 2022) into the analyst database."""
+    from faa.config import get_settings
+    from faa.ingest.pipeline import ingest_competition
+    from faa.ingest.source import OpenData
+    from faa.ingest.store import Store
+
+    s = get_settings()
+    source = OpenData(s.open_data_base_url, cache_dir=s.raw_dir)
+    with Store(s.analyst_db_path, s.parquet_dir, memory_limit=s.duckdb_memory_limit) as store:
+        report = ingest_competition(
+            competition,
+            season,
+            source=source,
+            store=store,
+            concurrency=s.ingest_concurrency,
+            only_match=match,
+            progress=typer.echo,
+        )
+    typer.echo(
+        f"Ingested {report.matches} matches: {report.events} events, {report.lineup_rows} "
+        f"lineup rows, {report.frame_rows} 360 rows in {report.seconds:.0f}s -> "
+        f"{s.analyst_db_path}"
+    )
+
+
 if __name__ == "__main__":
     app()

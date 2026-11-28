@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     data_dir: Path = Field(default=REPO_ROOT / "data", alias="FAA_DATA_DIR")
     logs_dir: Path = Field(default=REPO_ROOT / "logs", alias="FAA_LOGS_DIR")
 
+    # --- Ingestion ---------------------------------------------------------------
+    open_data_base_url: str = Field(
+        default="https://raw.githubusercontent.com/hudl/open-data/master/data",
+        alias="FAA_OPEN_DATA_BASE_URL",
+    )
+    ingest_concurrency: int = Field(default=4, gt=0, alias="FAA_INGEST_CONCURRENCY")
+    duckdb_memory_limit: str = Field(default="2GB", alias="FAA_DUCKDB_MEMORY_LIMIT")
+
     # --- LLM: which model ------------------------------------------------------
     # Spec strings "<provider>:<model id>" (see faa.llm.providers). Switching model or
     # provider is a config change only. Defaults chosen from probes: DECISIONS.md ADR-008.
