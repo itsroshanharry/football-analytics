@@ -152,7 +152,7 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   - **Against our baseline:** significantly better ([−0.0182, −0.0029]).
 - **Ablation outcomes that set the defaults:**
   - Adding women's data didn't help (0.2647), so the model is men's only.
-  - Dropping pre-2010 seasons was slightly worse (0.2659), so all seasons are kept.
+  - Dropping pre-2010 (0.2659) or pre-2000 (0.2649) seasons scored the same as dropping the same number of random matches. The random twins scored 0.2652 ± 0.0007 and 0.2641 ± 0.0018, and both bootstrap intervals against the main model include zero. There is no detectable era effect, so all seasons are kept for the extra data.
   - Freeze-frame features gave the largest gain (0.2729 without them), so they are kept.
   - Training on 360 matches only was worse (0.2750, 4.8k shots), so all matches are used.
 - **Phase 1 "Done when" (PLAN.md §8), all met:**

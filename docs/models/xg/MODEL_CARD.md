@@ -48,10 +48,21 @@ All three models are well calibrated. Ours is the closest in the 0.1–0.25 rang
 | Change from the main model | Log loss | AUC | What it shows |
 |---|---|---|---|
 | (a) Add women's competitions (+29k shots) | 0.2647 | 0.840 | No gain on a men's tournament. Keep men's only. |
-| (b) Drop seasons before 2010 | 0.2659 | 0.837 | Older seasons don't hurt, and dropping them loses data. Keep all. |
+| (b) Drop seasons before 2010 | 0.2659 | 0.837 | No era effect. See the size-matched check below. Keep all. |
+| (b2) Drop seasons before 2000 | 0.2649 | 0.838 | No era effect. See below. |
 | (c1) Remove freeze-frame features | 0.2729 | 0.825 | **The largest effect.** Keeper and defender positions are worth about 0.009 log loss. |
 | (c2) Train only on matches with 360 data (4.8k shots) | 0.2750 | 0.830 | Too little data. Freeze-frames already give the key geometry for every match. |
 | Logistic regression with freeze-frame features | 0.2689 | 0.838 | Freeze-frames help the linear model too. XGBoost adds non-linear interactions on top. |
+
+### Does old data help or hurt? (size-matched check)
+Dropping old seasons also means training on less data, so each era ablation is compared with five "random twins". A twin drops the same number of matches, chosen at random with five different seeds.
+
+| Dropped | Matches kept | Era ablation | Random twins (mean ± sd) | Era minus main, 95% CI |
+|---|---|---|---|---|
+| Before 2010 | 2,366 | 0.2659 | 0.2652 ± 0.0007 | [−0.0009, +0.0046] |
+| Before 2000 | 2,552 | 0.2649 | 0.2641 ± 0.0018 | [−0.0017, +0.0034] |
+
+Dropping old seasons scores within about one standard deviation of dropping random matches, and both intervals include zero. **There is no detectable effect of older seasons, positive or negative.** They are kept because they add data at no measurable cost. Pre-2000 data is small anyway: 35 matches and 1,204 shots, about 2% of the men's pool.
 
 ## Intended use and limits
 - **Use:** shot and team xG in reports and in agent answers about WC 2022.

@@ -54,6 +54,8 @@
         ],
         "min_season_year": null,
         "only_360": false,
+        "keep_matches": null,
+        "subset_seed": 0,
         "note": "Men's pool, all seasons, freeze-frame features"
       },
       "n_train": 55327,
@@ -99,6 +101,8 @@
         ],
         "min_season_year": null,
         "only_360": false,
+        "keep_matches": null,
+        "subset_seed": 0,
         "note": "Location, body part, situation"
       },
       "n_train": 55327,
@@ -143,6 +147,8 @@
         ],
         "min_season_year": null,
         "only_360": false,
+        "keep_matches": null,
+        "subset_seed": 0,
         "note": "(a) add women's competitions"
       },
       "n_train": 84418,
@@ -188,6 +194,8 @@
         ],
         "min_season_year": 2010,
         "only_360": false,
+        "keep_matches": null,
+        "subset_seed": 0,
         "note": "(b) drop seasons before 2010"
       },
       "n_train": 50365,
@@ -223,6 +231,53 @@
         "best_iteration": 431
       }
     },
+    "ablation_2000_onwards": {
+      "experiment": {
+        "name": "ablation_2000_onwards",
+        "model": "xgboost",
+        "feature_set": "freeze_frame",
+        "genders": [
+          "male"
+        ],
+        "min_season_year": 2000,
+        "only_360": false,
+        "keep_matches": null,
+        "subset_seed": 0,
+        "note": "(b2) drop seasons before 2000"
+      },
+      "n_train": 54174,
+      "n_val": 9747,
+      "validation": {
+        "n_shots": 9747,
+        "goals": 1065,
+        "xg_total": 1083.9470836592373,
+        "log_loss": 0.2582141602486575,
+        "brier": 0.07418386830331562,
+        "roc_auc": 0.8338421297963624,
+        "ece": 0.0055268813274860825
+      },
+      "test": {
+        "n_shots": 1453,
+        "goals": 169,
+        "xg_total": 162.36915217991918,
+        "log_loss": 0.2649369016047663,
+        "brier": 0.0762947546077686,
+        "roc_auc": 0.8380914855573375,
+        "ece": 0.018306128041663622
+      },
+      "test_non_penalty": {
+        "n_shots": 1430,
+        "goals": 152,
+        "xg_total": 143.89159596618265,
+        "log_loss": 0.2606054412426936,
+        "brier": 0.07473315572184813,
+        "roc_auc": 0.8235575735112429,
+        "ece": 0.01975114978393996
+      },
+      "info": {
+        "best_iteration": 532
+      }
+    },
     "ablation_no_freeze_frame": {
       "experiment": {
         "name": "ablation_no_freeze_frame",
@@ -233,6 +288,8 @@
         ],
         "min_season_year": null,
         "only_360": false,
+        "keep_matches": null,
+        "subset_seed": 0,
         "note": "(c1) no freeze-frame features"
       },
       "n_train": 55327,
@@ -278,6 +335,8 @@
         ],
         "min_season_year": null,
         "only_360": true,
+        "keep_matches": null,
+        "subset_seed": 0,
         "note": "(c2) train only on matches with 360 data"
       },
       "n_train": 4833,
@@ -323,6 +382,8 @@
         ],
         "min_season_year": null,
         "only_360": false,
+        "keep_matches": null,
+        "subset_seed": 0,
         "note": "Logistic with freeze-frame features"
       },
       "n_train": 55327,
@@ -380,6 +441,58 @@
         "mean": -0.002909792909639234,
         "ci_low": -0.005370065552529143,
         "ci_high": -0.0005939996998576652
+      }
+    }
+  },
+  "era_controls": {
+    "ablation_2010_onwards": {
+      "matches_kept": 2366,
+      "era_log_loss": 0.26591675543310656,
+      "random_twin_log_losses": [
+        0.2648244550562411,
+        0.26410714874907343,
+        0.2656343205302826,
+        0.2659949819953611,
+        0.2653816507020512
+      ],
+      "random_twin_mean": 0.2651885114066018,
+      "random_twin_sd": 0.0007396495109293767,
+      "era_minus_main_bootstrap": {
+        "log_loss": {
+          "mean": 0.0018205388538748235,
+          "ci_low": -0.000858159106744579,
+          "ci_high": 0.004607727665804353
+        },
+        "brier": {
+          "mean": 0.00046324602433132895,
+          "ci_low": -0.0003627499560045103,
+          "ci_high": 0.0013196508578863873
+        }
+      }
+    },
+    "ablation_2000_onwards": {
+      "matches_kept": 2552,
+      "era_log_loss": 0.2649369016047663,
+      "random_twin_log_losses": [
+        0.26118521251406474,
+        0.2655413746111497,
+        0.2643290997702753,
+        0.264169220222462,
+        0.2653973968113656
+      ],
+      "random_twin_mean": 0.2641244607858635,
+      "random_twin_sd": 0.001754356850649685,
+      "era_minus_main_bootstrap": {
+        "log_loss": {
+          "mean": 0.0008488510977061982,
+          "ci_low": -0.001708452625945444,
+          "ci_high": 0.0034113314867215915
+        },
+        "brier": {
+          "mean": 0.00022546065366353148,
+          "ci_low": -0.0005139965062396331,
+          "ci_high": 0.0009932460163872667
+        }
       }
     }
   },

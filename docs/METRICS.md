@@ -30,7 +30,8 @@ Every metric in `src/faa/metrics` and every trained model gets an entry here (CL
   The match-bootstrap 95% interval for the log-loss difference is [−0.0143, +0.0001]: on par with StatsBomb's xG, not significantly better.
 - **Ablations:**
   - Freeze-frame features are the largest gain (0.009 log loss).
-  - Adding women's data or dropping pre-2010 seasons doesn't help.
+  - Adding women's data doesn't help.
+  - Dropping pre-2010 or pre-2000 seasons scores the same as dropping the same number of random matches, so there is no era effect.
   - Training on 360 matches only is worse (too little data).
 - **Full details:** [models/xg/MODEL_CARD.md](models/xg/MODEL_CARD.md) and [models/xg/metrics.json](models/xg/metrics.json).
 
