@@ -59,8 +59,7 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = Field(default=None, alias="ANTHROPIC_API_KEY")
     openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
     groq_api_key: SecretStr | None = Field(default=None, alias="GROQ_API_KEY")
-    azure_openai_api_key: SecretStr | None = Field(default=None, alias="AZURE_OPENAI_API_KEY")
-    azure_openai_base_url: str | None = Field(default=None, alias="AZURE_OPENAI_BASE_URL")
+    # Any other OpenAI-compatible server: Azure OpenAI v1, vLLM, LiteLLM, OpenRouter...
     custom_llm_api_key: SecretStr | None = Field(default=None, alias="CUSTOM_LLM_API_KEY")
     custom_llm_base_url: str | None = Field(default=None, alias="CUSTOM_LLM_BASE_URL")
 

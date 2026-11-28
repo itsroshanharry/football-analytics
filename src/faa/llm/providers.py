@@ -1,67 +1,53 @@
-"""Provider registry and model specs.
+"""Provider registry, model specs and endpoint resolution.
 
-A model is named by a spec string `"<provider>:<model id>"`, for example
-`prime:openai/gpt-oss-120b`, `anthropic:claude-opus-5-5` or `openai:gpt-5-mini`.
-Switching model or provider is a config change (`FAA_LLM_MODEL`), never a code change.
-Only Anthropic uses its own SDK; every other provider speaks the OpenAI Chat
-Completions API, so one adapter serves them all.
+A model is named `"<provider>:<model id>"`, e.g. `prime:openai/gpt-oss-120b`,
+`anthropic:claude-opus-5-5`, `openai:gpt-5-mini`. Switching model or provider is a
+config change (`FAA_LLM_MODEL`), never a code change.
+
+Adding an OpenAI-compatible provider = one `PROVIDERS` entry + one key setting.
+Azure OpenAI's v1 API, vLLM, LiteLLM or OpenRouter work through `custom`.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from faa.config import Settings
 
 ProviderKind = Literal["anthropic", "openai_compat"]
 
 
 @dataclass(frozen=True)
 class ProviderConfig:
-    name: str
     kind: ProviderKind
-    # Settings attribute holding the API key, e.g. "prime_api_key".
-    api_key_setting: str
-    base_url: str | None = None
-    # Settings attribute holding the base URL, when it is per-deployment (Azure, custom).
+    key_setting: str  # Settings attribute holding the API key
+    base_url: str | None = None  # fixed URL, or None to read `base_url_setting`
     base_url_setting: str | None = None
-    # Prime publishes live prices on GET /models, so costs can be computed from usage.
-    live_pricing: bool = False
-    # Accepts `reasoning_effort` (OpenAI-style) for reasoning models.
-    supports_reasoning_effort: bool = True
-    # OpenAI's own API wants max_completion_tokens; most compatible servers take max_tokens.
-    max_tokens_param: str = "max_tokens"
+    live_pricing: bool = False  # prices published on GET /models (Prime)
+    max_tokens_param: str = "max_tokens"  # OpenAI's own API wants max_completion_tokens
 
 
 PROVIDERS: dict[str, ProviderConfig] = {
-    "anthropic": ProviderConfig("anthropic", "anthropic", "anthropic_api_key"),
     "prime": ProviderConfig(
-        "prime",
         "openai_compat",
         "prime_api_key",
         base_url="https://api.pinference.ai/api/v1",
         live_pricing=True,
     ),
+    "anthropic": ProviderConfig("anthropic", "anthropic_api_key"),
     "openai": ProviderConfig(
-        "openai",
         "openai_compat",
         "openai_api_key",
         base_url="https://api.openai.com/v1",
         max_tokens_param="max_completion_tokens",
     ),
     "groq": ProviderConfig(
-        "groq", "openai_compat", "groq_api_key", base_url="https://api.groq.com/openai/v1"
+        "openai_compat", "groq_api_key", base_url="https://api.groq.com/openai/v1"
     ),
-    # Azure OpenAI v1 API: base URL is "<endpoint>/openai/v1/"; model = deployment name.
-    "azure": ProviderConfig(
-        "azure",
-        "openai_compat",
-        "azure_openai_api_key",
-        base_url_setting="azure_openai_base_url",
-        max_tokens_param="max_completion_tokens",
-    ),
-    # Any other OpenAI-compatible server (vLLM, LiteLLM proxy, OpenRouter, ...).
     "custom": ProviderConfig(
-        "custom", "openai_compat", "custom_llm_api_key", base_url_setting="custom_llm_base_url"
+        "openai_compat", "custom_llm_api_key", base_url_setting="custom_llm_base_url"
     ),
 }
 
@@ -82,11 +68,45 @@ class ModelSpec:
 def parse_model_spec(spec: str) -> ModelSpec:
     """Parse `"provider:model"`. The model part may itself contain '/' or ':'."""
     provider, sep, model = spec.partition(":")
-    provider = provider.strip().lower()
-    model = model.strip()
+    provider, model = provider.strip().lower(), model.strip()
     if not sep or not provider or not model:
         raise ValueError(f"Model spec must look like 'provider:model', got {spec!r}")
     if provider not in PROVIDERS:
-        known = ", ".join(sorted(PROVIDERS))
-        raise ValueError(f"Unknown LLM provider {provider!r} in {spec!r}; known: {known}")
+        raise ValueError(f"Unknown provider {provider!r} in {spec!r}; known: {sorted(PROVIDERS)}")
     return ModelSpec(provider, model)
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    base_url: str | None
+    api_key: str | None
+    headers: dict[str, str] = field(default_factory=dict)
+
+
+def resolve_endpoint(provider: str, settings: Settings) -> Endpoint:
+    """Base URL, API key and extra headers for a provider, from settings."""
+    cfg = PROVIDERS[provider]
+    key = getattr(settings, cfg.key_setting)
+    base_url = cfg.base_url or (
+        getattr(settings, cfg.base_url_setting) if cfg.base_url_setting else None
+    )
+    headers = (
+        {"X-Prime-Team-ID": settings.prime_team_id}
+        if provider == "prime" and settings.prime_team_id
+        else {}
+    )
+    return Endpoint(base_url, key.get_secret_value() if key else None, headers)
+
+
+def require_endpoint(provider: str, settings: Settings) -> Endpoint:
+    """Like resolve_endpoint, but fails clearly when the URL or key is missing."""
+    ep = resolve_endpoint(provider, settings)
+    cfg = PROVIDERS[provider]
+    missing = [
+        setting.upper()
+        for setting, value in ((cfg.base_url_setting, ep.base_url), (cfg.key_setting, ep.api_key))
+        if setting and not value
+    ]
+    if missing:
+        raise ValueError(f"Provider {provider!r} needs {' and '.join(missing)} in .env")
+    return ep

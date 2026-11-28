@@ -21,9 +21,10 @@ def models(
     search: str | None = typer.Option(None, help="Substring filter on model id"),
 ) -> None:
     """List models with prices (USD per million tokens)."""
+    from faa.config import get_settings
     from faa.llm.catalog import fetch_catalog
 
-    rows = fetch_catalog(provider)
+    rows = fetch_catalog(provider, get_settings())
     if hosted_only:
         rows = [m for m in rows if m.serving in (None, "hosted")]
     if tools_only:

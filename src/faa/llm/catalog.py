@@ -1,47 +1,88 @@
-"""Live model catalogue for OpenAI-compatible providers (`GET /models`)."""
+"""Live model catalogue (`GET /models`) and price lookup.
+
+Prime's listing includes prices, serving status and capabilities per model.
+"""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
-from faa.config import Settings, get_settings
-from faa.llm.pricing import CatalogModel, parse_catalog
-from faa.llm.providers import PROVIDERS
+import openai
+
+from faa.config import Settings
+from faa.llm.pricing import STATIC_PRICES, ModelPricing
+from faa.llm.providers import ModelSpec, require_endpoint
 from faa.llm.types import LLMProviderError
+
+
+@dataclass(frozen=True)
+class CatalogModel:
+    id: str
+    serving: str | None  # Prime: "hosted" (served by Prime) or "gateway" (may be unserved)
+    pricing: ModelPricing | None
+    context_window: int | None
+    supports_tools: bool
+    supports_json: bool
+    supports_reasoning: bool | None
+
+
+def parse_catalog(items: list[dict[str, Any]]) -> list[CatalogModel]:
+    """Parse `/models` items (pure)."""
+    out = []
+    for m in items:
+        p = m.get("pricing") or {}
+        params = set(m.get("supported_parameters") or [])
+        pricing = None
+        if p.get("input_usd_per_mtok") is not None and p.get("output_usd_per_mtok") is not None:
+            cache = p.get("cache_read_usd_per_mtok")
+            pricing = ModelPricing(
+                float(p["input_usd_per_mtok"]),
+                float(p["output_usd_per_mtok"]),
+                None if cache is None else float(cache),
+            )
+        out.append(
+            CatalogModel(
+                id=str(m["id"]),
+                serving=m.get("serving"),
+                pricing=pricing,
+                context_window=m.get("context_window") or m.get("context_length"),
+                supports_tools="tools" in params,
+                supports_json=bool(params & {"response_format", "structured_outputs"}),
+                supports_reasoning=(m.get("specs") or {}).get("supports_reasoning"),
+            )
+        )
+    return out
+
 
 _CACHE: dict[str, list[CatalogModel]] = {}
 
 
-def fetch_catalog_raw(provider: str, settings: Settings | None = None) -> dict[str, Any]:
-    """GET /models through the openai SDK; provider-specific fields (Prime's pricing,
-    serving, specs) are kept from each item's extra fields."""
-    import openai
-
-    s = settings or get_settings()
-    cfg = PROVIDERS[provider]
-    base_url = cfg.base_url or (getattr(s, cfg.base_url_setting) if cfg.base_url_setting else None)
-    key = getattr(s, cfg.api_key_setting)
-    if not base_url or key is None:
-        raise LLMProviderError(f"{provider}: base URL or API key not configured")
-    headers = (
-        {"X-Prime-Team-ID": s.prime_team_id} if provider == "prime" and s.prime_team_id else None
-    )
-    client = openai.OpenAI(
-        base_url=base_url, api_key=key.get_secret_value(), default_headers=headers, timeout=30.0
-    )
-    try:
-        items = [m.model_dump() for m in client.models.list()]
-    except openai.APIStatusError as e:
-        raise LLMProviderError(
-            f"{provider} /models {e.status_code}", status_code=e.status_code
-        ) from e
-    except openai.APIConnectionError as e:
-        raise LLMProviderError(f"{provider} /models: connection failed", retryable=True) from e
-    return {"data": items}
-
-
-def fetch_catalog(provider: str, settings: Settings | None = None) -> list[CatalogModel]:
-    """Fetch (once per process) a provider's model list, with prices where published."""
+def fetch_catalog(provider: str, settings: Settings) -> list[CatalogModel]:
+    """The provider's model list, fetched once per process."""
     if provider not in _CACHE:
-        _CACHE[provider] = parse_catalog(fetch_catalog_raw(provider, settings))
-    return list(_CACHE[provider])
+        ep = require_endpoint(provider, settings)
+        client = openai.OpenAI(
+            base_url=ep.base_url, api_key=ep.api_key, default_headers=ep.headers, timeout=30.0
+        )
+        try:
+            # Provider-specific fields (pricing, serving, specs) survive in model_dump().
+            items = [m.model_dump() for m in client.models.list()]
+        except openai.APIStatusError as e:
+            raise LLMProviderError(
+                f"{provider} /models {e.status_code}", status_code=e.status_code
+            ) from e
+        except openai.APIConnectionError as e:
+            raise LLMProviderError(f"{provider} /models: connection failed", retryable=True) from e
+        _CACHE[provider] = parse_catalog(items)
+    return _CACHE[provider]
+
+
+def price_for(spec: ModelSpec, settings: Settings) -> ModelPricing | None:
+    """Static price table first, then the provider's live catalogue, else unknown."""
+    if str(spec) in STATIC_PRICES:
+        return STATIC_PRICES[str(spec)]
+    if not spec.config.live_pricing:
+        return None
+    models = fetch_catalog(spec.provider, settings)
+    return next((m.pricing for m in models if m.id == spec.model), None)

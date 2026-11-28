@@ -75,7 +75,7 @@ def test_missing_key_is_a_clear_error() -> None:
 
 
 def test_custom_provider_needs_base_url() -> None:
-    with pytest.raises(ValueError, match="base URL"):
+    with pytest.raises(ValueError, match="CUSTOM_LLM_BASE_URL"):
         get_llm_client("custom:m", settings=_settings(CUSTOM_LLM_API_KEY="k"), pricing=PRICE)
     client = get_llm_client(
         "custom:m",
@@ -83,6 +83,15 @@ def test_custom_provider_needs_base_url() -> None:
         pricing=PRICE,
     )
     assert client.provider == "custom"
+
+
+def test_prime_team_header() -> None:
+    from faa.llm.providers import resolve_endpoint
+
+    ep = resolve_endpoint("prime", _settings(PRIME_API_KEY="k", PRIME_TEAM_ID="team1"))
+    assert ep.headers == {"X-Prime-Team-ID": "team1"}
+    assert ep.base_url == "https://api.pinference.ai/api/v1"
+    assert resolve_endpoint("prime", _settings(PRIME_API_KEY="k")).headers == {}
 
 
 def test_scripted_client_satisfies_protocol() -> None:
