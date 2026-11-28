@@ -17,7 +17,10 @@ An AI analyst assistant for a football club's analysis department: it ingests St
 
 ## Environment constraints
 - Owner's machine: Windows (WSL2 recommended), RTX 2050 **4 GB VRAM**, ~16 GB RAM that is usually heavily used. Keep memory low: DuckDB + Parquet, process per match, lazy reads.
-- LLM via **API only** (provider-agnostic wrapper in `src/faa/llm`; default Claude, alternatives Groq / Azure OpenAI). No local LLMs.
+- LLM via **API only**, never local. The wrapper in `src/faa/llm` is provider-agnostic: pick a model with `FAA_LLM_MODEL="<provider>:<model id>"` (prime, anthropic, openai, groq, azure, custom). The default provider is **Prime Intellect Inference**, paid from a small prepaid wallet. See `docs/LLM_PROVIDERS.md`.
+- **Probe before use:** never use a new model for real work (agent, report, eval runs) until `uv run faa llm probe <spec> --budget-usd 0.05` has run on it and the result is logged in `docs/MODEL_PROBES.md`. Keep `max_tokens` capped, `temperature` explicit, and every run under a cost budget. Check `uv run faa llm wallet` before and after large jobs. **Ask the owner before any run projected above $1**, projecting from that model's own probe usage, never another model's.
+- Never read, print or commit `prime-inference-rules.md` or `.env`. They contain API keys.
+- Windows: set `PYTHONUTF8=1` if a CLI crashes printing symbols.
 - Classical ML runs on CPU locally. Heavy training (Transformer stretch) goes in portable scripts under `training/`, run on **Kaggle** (primary) or Colab, with checkpointing, fixed seeds and logged configs.
 - Use `pathlib`; keep code cross-platform.
 
@@ -30,6 +33,9 @@ Python 3.11+, `uv`, statsbombpy, DuckDB, Polars (pandas where libraries require 
 - `uv run mypy`: type check
 - `uv run pre-commit install`: enable git hooks (once per clone)
 - `uv run faa scope [--competition <id> --season <id>]`: check match count and 360 coverage
+- `uv run faa llm models`: Prime-hosted models with tool calling and prices
+- `uv run faa llm probe <spec>... [--budget-usd X] [--case NAME]`: cheap capability and cost probe
+- `uv run faa llm wallet`: Prime wallet balance
 - `uv run ruff check . && uv run ruff format .`: lint/format
 - `uv run faa ingest --competition <id> --season <id>`: ingest data
 - `uv run faa report --match <id>`: generate post-match report

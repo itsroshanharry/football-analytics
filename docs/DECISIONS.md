@@ -48,7 +48,7 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   - `PLAN.md` moved from the repo root to `docs/PLAN.md`, where `CLAUDE.md` and the target structure expect it. The repo folder is `football-analytics`, not `football-analyst-agent` as in PLAN.md §5. That is cosmetic and left as is.
 
 ## ADR-005: Provider-agnostic LLM wrapper
-- **Date:** 2026-11-28 · **Phase:** 0 · **Status:** Accepted
+- **Date:** 2026-11-28 · **Phase:** 0 · **Status:** Accepted (extended by ADR-008)
 - **Decision:** Agent code depends on the `faa.llm.LLMClient` protocol and neutral types (`Message`, `ToolSpec`, `ToolCall`, `ToolResult`, `LLMResponse`). The wrapper does one request/response turn. The agent (LangGraph, Phase 4) owns the tool loop.
 - **Anthropic adapter details:**
   - Uses the official `anthropic` SDK (2.x) through `client.beta.messages.create`.
@@ -56,10 +56,11 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   - A `refusal` stop reason raises `LLMRefusalError`. The agent should turn that into an honest "can't answer".
   - Assistant turns keep Claude's raw content blocks and replay them unchanged, which keeps thinking blocks valid during tool loops.
   - Effort is passed through `output_config.effort`. Opus 5.5 defaults to `medium` when unset.
-- Groq and Azure OpenAI adapters raise `NotImplementedError` until needed. A `ScriptedLLMClient` gives deterministic tests (e.g. the Phase 4 verifier test).
+- ~~Groq and Azure OpenAI adapters raise `NotImplementedError`.~~ Replaced by the OpenAI-compatible adapter (ADR-008). A `ScriptedLLMClient` gives deterministic tests (e.g. the Phase 4 verifier test).
+- Refusals are now returned with `stop_reason="refusal"` rather than raised, so their cost is still counted.
 
 ## ADR-006: Default LLM models (PLAN.md §10 Q3)
-- **Date:** 2026-11-28 · **Phase:** 0 · **Status:** Proposed (owner to confirm)
+- **Date:** 2026-11-28 · **Phase:** 0 · **Status:** Superseded by ADR-008
 - **Proposal:** Agent model `claude-opus-5-5`. CI eval-subset model `claude-sonnet-5-5`. Both can be overridden with `FAA_LLM_MODEL` and `FAA_LLM_EVAL_MODEL`.
 - **Why:** Opus 5.5 is the current default Claude model. A cheaper model keeps CI cost bounded (PLAN.md §7.4). Measure cost and accuracy on the first baseline (Phase 5) before settling. `claude-haiku-5-5` is cheaper still, but it has no server-side refusal fallback.
 
@@ -67,6 +68,28 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Date:** 2026-11-28 · **Phase:** 0 · **Status:** Proposed (owner to confirm)
 - **Proposal:** Polars is the default for our own transforms and the metrics layer, using DuckDB → Arrow → Polars with no copies. pandas is used only at library boundaries (statsbombpy returns, mplsoccer inputs), converted once at the edge.
 - **Why:** Lower memory and lazy evaluation suit the 16 GB machine (PLAN.md §3.1).
+
+## ADR-008: Prime Inference as default provider; model chosen by spec string
+- **Date:** 2026-11-28 · **Phase:** 0 · **Status:** Accepted (model choice provisional until the Phase 5 eval)
+- **Context:** The owner has prepaid credits on Prime Intellect Inference, which serves open-weight models through an OpenAI-compatible API (`https://api.pinference.ai/api/v1`) with per-token billing. The CLI is logged in as the owner's personal account. The wallet held about $3.15 on 2026-11-28, so cost control matters.
+- **Decision:**
+  - Models are named `"<provider>:<model id>"` (`FAA_LLM_MODEL`, `FAA_LLM_EVAL_MODEL`). Providers are `prime`, `anthropic`, `openai`, `groq`, `azure` and `custom`.
+  - Anthropic keeps its native SDK. Every other provider goes through one OpenAI-compatible adapter (`openai` SDK). Switching provider is config only.
+  - We keep our own thin wrapper instead of LangChain's `ChatOpenAI`. LangGraph nodes (Phase 4) call `faa.llm` directly, which keeps the cost meter, truncation flags, provenance and the verifier in our code and the same across providers.
+  - **Defaults (provisional):** the agent uses `prime:openai/gpt-oss-120b`, and the CI eval subset uses `prime:deepseek/deepseek-v4.1-flash-1017`. `temperature=0` and `reasoning_effort=low` are always sent. `max_tokens` is 4096. The run budget is $0.50.
+- **Why these models:** Both passed every hard probe case (docs/MODEL_PROBES.md).
+  - `gpt-oss-120b` was the fastest strong model (0.9 s mean) and produced the fewest output tokens.
+  - DeepSeek flash costs $0.044/M input. Agent traffic is input-heavy, so it is about 3.5× cheaper per eval question than gpt-oss-120b. It also handled the parallel tool calls.
+  - The final agent model is picked from the shortlist on the Phase 5 eval bank (accuracy, hallucination rate, cost per question).
+- **Alternatives:** Claude through the Anthropic API or the Prime gateway, kept as a comparison point for the README. Groq and Azure remain available through config.
+
+## ADR-009: Probe-first policy and cost-safety rules
+- **Date:** 2026-11-28 · **Phase:** 0 · **Status:** Accepted
+- **Decision:** No model is used for real work (agent, report, eval runs) until it has passed `uv run faa llm probe` with a small budget, and its results are logged in docs/MODEL_PROBES.md. The probe covers serving, tool choice, grounded answers (no invented numbers), JSON routing and parallel calls, and records tokens, hidden reasoning, latency, truncation and measured cost.
+- The cost-safety rules from the owner's Prime notes (caps, explicit temperature, truncation flags, JSONL-as-you-go, retries kept separate from model errors, measured cost, run budget, wallet check, `PYTHONUTF8=1` on Windows) are enforced in code. They are listed in docs/LLM_PROVIDERS.md.
+- **Spend approval:** any run projected above **$1** needs the owner's OK first. The projection must use that model's own probe usage. This comes from the owner's pycode-rl pilot (2026-11-20): a `qwen3.6-35b-a3b` run was costed from DeepSeek's usage, used about 2.5× more tokens, and was heading for $1.3–1.5 when it was stopped at 33/80 attempts. Its 0.15 score came from truncation, not difficulty. This probe reproduced the token gap (4.3× DeepSeek's output tokens).
+- **Evidence it matters:** `qwen3.5-9b` spent its whole 2,048-token cap on hidden reasoning, returned an empty answer and reported 0 reasoning tokens. `qwen3.6-35b-a3b` wrote 1,030 tokens to produce one JSON label.
+- **Secret hygiene:** The owner's local `prime-inference-rules.md` contains the API key. It is git-ignored, and the key lives only in `.env` (also git-ignored). The committed docs/LLM_PROVIDERS.md is the key-free version of those rules.
 
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.

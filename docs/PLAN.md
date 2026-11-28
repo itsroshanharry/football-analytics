@@ -66,7 +66,7 @@ These are initial targets. Adjust them once baselines exist, and record the chan
 - **WSL2 (Ubuntu) is recommended** for development; keep everything else cross-platform. Use `pathlib`, with no hard-coded `/` or `\\` paths.
 - Prefer **DuckDB + Parquet + Polars** (or pandas with care) over loading everything into memory. Process match by match where possible.
 - Classical ML (xG, xT, boosting) runs on **CPU locally**.
-- The **LLM is accessed via API only** (no local LLMs; 4 GB VRAM is too small for reliable tool calling).
+- The **LLM is accessed via API only** (no local LLMs; 4 GB VRAM is too small for reliable tool calling). The default provider is **Prime Intellect Inference** (OpenAI-compatible, prepaid credits). Every model is probed cheaply before use (`faa llm probe`; DECISIONS.md ADR-008/009).
 - Heavy training (Phase 7 Transformer, any CV work) runs on **free cloud GPUs**:
   - **Kaggle Notebooks** (primary): ~30 GPU-h/week, P100 16 GB or 2×T4, 12 h sessions.
   - **Google Colab free** (backup): T4-class, not guaranteed, can disconnect.
@@ -104,7 +104,7 @@ These are initial targets. Adjust them once baselines exist, and record the chan
 | Viz | **mplsoccer**, matplotlib | Return PNG/SVG plus the underlying data |
 | Tool server | **MCP** (official Python SDK / FastMCP) | Reuses the owner's MCP experience |
 | Agent | **LangGraph** | Planner → executor → verifier → composer |
-| LLM | Provider-agnostic wrapper; default Anthropic Claude, alternatives Groq / Azure OpenAI | Keys via env vars only |
+| LLM | Provider-agnostic wrapper, model chosen by `provider:model` spec. Default Prime Inference (open-weight models); also Anthropic, OpenAI, Groq, Azure, any OpenAI-compatible server | Keys via env vars only; probe before use; per-run cost budget |
 | API | FastAPI + WebSockets (streaming) | |
 | Frontend | Next.js + React + TypeScript | Streamlit allowed as an interim prototype |
 | Tests | pytest (+ hypothesis optional) | |
@@ -273,7 +273,9 @@ Numeric accuracy, hallucinated-number rate, refusal accuracy, premise-correction
 - `evals/results/baseline.json` is stored in the repo.
 - On PRs that touch `agent/`, `tools/`, `metrics/` or prompts: run a fast subset (e.g. 50 questions) and fail if any metric regresses past its threshold vs baseline, or if the hallucination rate is > 0.
 - The full bank runs manually or nightly.
-- Keep CI cost bounded: a cheap model for the fast subset and caching of tool outputs.
+- Keep CI cost bounded: a cheap model for the fast subset (`FAA_LLM_EVAL_MODEL`), caching of tool outputs, and a hard **cost budget per run** (`FAA_LLM_RUN_BUDGET_USD`), so CI can't drain the wallet.
+- The runner follows docs/LLM_PROVIDERS.md: concurrency cap of about 8, truncated answers flagged and never scored as normal answers, results appended to JSONL as they arrive, provider errors kept separate from model mistakes, cost from measured usage, and a wallet check before and after full runs.
+- Report a **model comparison** (accuracy, hallucinated-number rate, cost per question) across the shortlist in docs/MODEL_PROBES.md.
 
 ---
 
@@ -283,7 +285,8 @@ Each phase ends with: tests passing, docs updated, and a short entry in `DECISIO
 
 ### Phase 0 — Setup (day 1–2)
 - Repo scaffold per §5; `uv`, ruff, pytest, pre-commit, GitHub Actions (lint + tests).
-- `.env.example`, provider-agnostic LLM wrapper stub.
+- `.env.example`, provider-agnostic LLM wrapper (Prime/OpenAI-compatible + Anthropic).
+- Probe 3–4+ Prime-hosted models for tool calling, JSON output, token use and latency; log the choice in DECISIONS.md (done 2026-11-28, see MODEL_PROBES.md).
 - Log the decided data scope (§3.4) in `DECISIONS.md`; confirm WC 2022 IDs, match count and 360 coverage; read `LICENSE.pdf`; add a StatsBomb attribution helper (text + logo) for charts/UI/reports.
 - **Done when:** `uv run pytest` passes in CI on an empty test, and the data-scope and licence notes are logged.
 
