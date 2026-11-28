@@ -8,8 +8,10 @@ import typer
 
 from faa import __version__
 from faa.config import WC2022_COMPETITION_ID, WC2022_EXPECTED_MATCHES, WC2022_SEASON_ID
+from faa.llm.cli import app as llm_app
 
 app = typer.Typer(help="Football Analyst Agent (data: StatsBomb).", no_args_is_help=True)
+app.add_typer(llm_app, name="llm")
 
 
 @app.callback()
