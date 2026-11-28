@@ -43,3 +43,6 @@ frontend/.next/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local secret notes (contain API keys)
+prime-inference-rules.md
