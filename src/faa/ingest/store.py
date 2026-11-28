@@ -154,7 +154,10 @@ class Store:
 
     def replace(self, table: str, rows: Sequence[Mapping[str, Any]], key: Mapping[str, Any]) -> int:
         """Replace the rows of `table` matching `key` with `rows`. Returns rows written."""
-        frame = pl.from_dicts(list(rows), schema=SCHEMAS[table])
+        return self.replace_frame(table, pl.from_dicts(list(rows), schema=SCHEMAS[table]), key)
+
+    def replace_frame(self, table: str, frame: pl.DataFrame, key: Mapping[str, Any]) -> int:
+        """Like `replace`, for a ready-made frame (derived tables with their own schema)."""
         path = self.parquet_dir / table / f"{_partition_name(key)}.parquet"
         path.parent.mkdir(parents=True, exist_ok=True)
         frame.write_parquet(path)
