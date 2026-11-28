@@ -59,8 +59,16 @@ def competition_shots(
     matches = source.matches(cid, sid)
 
     def fetch(m: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        frames = source.frames(m["match_id"]) if m.get("match_status_360") == "available" else []
-        return source.events(m["match_id"]), frames
+        mid = m["match_id"]
+        frames: list[dict[str, Any]] = []
+        if m.get("match_status_360") == "available":
+            try:
+                frames = source.frames(mid)
+            except json.JSONDecodeError:
+                # 360 is optional context for training. Some upstream files are corrupt
+                # (e.g. 3845506 contains NUL bytes); keep the shots, mark them non-360.
+                progress(f"WARNING: unreadable 360 file for match {mid}; treated as no 360")
+        return source.events(mid), frames
 
     rows: list[dict[str, Any]] = []
     for m, (events, frames) in bounded_map(fetch, matches, concurrency):

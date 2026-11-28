@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,23 @@ def test_pool_never_includes_wc2022_and_is_resumable(tmp_path: Path) -> None:
     assert src.match_calls == [(2, 27)]  # second run skipped the finished file
     df = pl.read_parquet(paths[0])
     assert df.height == 1 and df["is_goal"].to_list() == [True]
+
+
+def test_corrupt_360_file_is_skipped_not_fatal(tmp_path: Path) -> None:
+    class Corrupt360(FakeSource):
+        def matches(self, cid: int, sid: int) -> list[dict[str, Any]]:
+            return [match(cid * 100 + 1, has_360=True)]
+
+        def frames(self, mid: int) -> list[dict[str, Any]]:
+            raise json.JSONDecodeError("bad", "doc", 0)
+
+    warnings: list[str] = []
+    paths = build_training_pool(
+        Corrupt360(), tmp_path, include_women=False, progress=warnings.append
+    )  # type: ignore[arg-type]
+    df = pl.read_parquet(paths[0])
+    assert df.height == 1 and df["has_360"].to_list() == [False]
+    assert any("unreadable 360" in w for w in warnings)
 
 
 def test_featurize_adds_feature_columns(tmp_path: Path) -> None:
