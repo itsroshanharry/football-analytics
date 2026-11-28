@@ -1,14 +1,16 @@
-"""Anthropic Claude adapter (default provider)."""
+"""Anthropic Claude adapter (native SDK)."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from typing import Any
 
+from faa.llm.pricing import ModelPricing
 from faa.llm.types import (
     Effort,
-    LLMError,
-    LLMRefusalError,
+    GenerationDefaults,
+    LLMProviderError,
     LLMResponse,
     Message,
     StopReason,
@@ -81,7 +83,9 @@ def to_anthropic_tools(tools: Sequence[ToolSpec]) -> list[dict[str, Any]]:
     return defs
 
 
-def from_anthropic_response(response: Any) -> LLMResponse:
+def from_anthropic_response(
+    response: Any, *, pricing: ModelPricing | None = None, latency_s: float | None = None
+) -> LLMResponse:
     """Convert an SDK Message to a neutral LLMResponse (pure; duck-typed for tests)."""
     texts: list[str] = []
     calls: list[ToolCall] = []
@@ -91,6 +95,7 @@ def from_anthropic_response(response: Any) -> LLMResponse:
         elif block.type == "tool_use":
             calls.append(ToolCall(id=block.id, name=block.name, arguments=dict(block.input)))
     u = response.usage
+    # Anthropic's input_tokens already excludes cache reads/writes.
     usage = Usage(
         input_tokens=getattr(u, "input_tokens", 0) or 0,
         output_tokens=getattr(u, "output_tokens", 0) or 0,
@@ -105,19 +110,36 @@ def from_anthropic_response(response: Any) -> LLMResponse:
         usage=usage,
         provider=PROVIDER,
         raw_content=list(response.content),
+        raw_stop_reason=response.stop_reason,
+        latency_s=latency_s,
+        cost_usd=pricing.cost(usage) if pricing else None,
     )
 
 
 class AnthropicClient:
     provider = PROVIDER
 
-    def __init__(self, model: str, api_key: str | None = None, sdk_client: Any = None) -> None:
+    def __init__(
+        self,
+        model: str,
+        api_key: str | None = None,
+        *,
+        pricing: ModelPricing | None = None,
+        defaults: GenerationDefaults | None = None,
+        max_retries: int = 4,
+        timeout_s: float = 120.0,
+        sdk_client: Any = None,
+    ) -> None:
         self.model = model
+        self.pricing = pricing
+        self.defaults = defaults or GenerationDefaults()
         if sdk_client is None:
             import anthropic
 
             # api_key=None lets the SDK resolve credentials from the environment.
-            sdk_client = anthropic.Anthropic(api_key=api_key)
+            sdk_client = anthropic.Anthropic(
+                api_key=api_key, max_retries=max_retries, timeout=timeout_s
+            )
         self._client = sdk_client
 
     def complete(
@@ -126,14 +148,20 @@ class AnthropicClient:
         *,
         system: str | None = None,
         tools: Sequence[ToolSpec] | None = None,
-        max_tokens: int = 16000,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
         effort: Effort | None = None,
+        json_schema: dict[str, Any] | None = None,
     ) -> LLMResponse:
+        """`temperature` is not sent: current Claude models reject sampling parameters.
+
+        Determinism on Claude comes from low effort + structured output instead.
+        """
         import anthropic
 
         kwargs: dict[str, Any] = {
             "model": self.model,
-            "max_tokens": max_tokens,
+            "max_tokens": max_tokens or self.defaults.max_tokens,
             "messages": to_anthropic_messages(messages),
             "betas": [FALLBACK_BETA],
             "fallbacks": "default",
@@ -142,21 +170,30 @@ class AnthropicClient:
             kwargs["system"] = system
         if tools:
             kwargs["tools"] = to_anthropic_tools(tools)
-        if effort:
-            kwargs["output_config"] = {"effort": effort}
+        output_config: dict[str, Any] = {}
+        chosen_effort = effort or self.defaults.effort
+        if chosen_effort:
+            output_config["effort"] = chosen_effort
+        if json_schema is not None:
+            output_config["format"] = {"type": "json_schema", "schema": json_schema}
+        if output_config:
+            kwargs["output_config"] = output_config
 
+        start = time.perf_counter()
         try:
             response = self._client.beta.messages.create(**kwargs)
-        except (anthropic.BadRequestError, anthropic.AuthenticationError) as e:
-            raise LLMError(f"Anthropic request rejected: {e}") from e
         except anthropic.RateLimitError as e:
-            raise LLMError("Anthropic rate limit hit after retries") from e
+            raise LLMProviderError(
+                "anthropic: rate limited after retries", status_code=429, retryable=True
+            ) from e
         except anthropic.APIStatusError as e:
-            raise LLMError(f"Anthropic API error {e.status_code}: {e}") from e
+            raise LLMProviderError(
+                f"anthropic {e.status_code}: {e.message}",
+                status_code=e.status_code,
+                retryable=e.status_code >= 500,
+            ) from e
         except anthropic.APIConnectionError as e:
-            raise LLMError("Could not reach the Anthropic API") from e
-
-        result = from_anthropic_response(response)
-        if result.stop_reason == "refusal":
-            raise LLMRefusalError("Claude declined the request (fallback chain included)")
-        return result
+            raise LLMProviderError("anthropic: connection failed", retryable=True) from e
+        latency = time.perf_counter() - start
+        # Refusals/truncations are returned, not raised, so their cost is still counted.
+        return from_anthropic_response(response, pricing=self.pricing, latency_s=latency)

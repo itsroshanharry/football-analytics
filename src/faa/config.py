@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -20,7 +20,7 @@ WC2022_COMPETITION_ID = 43
 WC2022_SEASON_ID = 106
 WC2022_EXPECTED_MATCHES = 64
 
-LLMProvider = Literal["anthropic", "groq", "azure"]
+EffortSetting = Literal["low", "medium", "high", "xhigh", "max"]
 
 
 class Settings(BaseSettings):
@@ -28,20 +28,49 @@ class Settings(BaseSettings):
         env_file=REPO_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     # --- Paths ---------------------------------------------------------------
     data_dir: Path = Field(default=REPO_ROOT / "data", alias="FAA_DATA_DIR")
+    logs_dir: Path = Field(default=REPO_ROOT / "logs", alias="FAA_LOGS_DIR")
 
-    # --- LLM -----------------------------------------------------------------
-    llm_provider: LLMProvider = Field(default="anthropic", alias="FAA_LLM_PROVIDER")
-    llm_model: str = Field(default="claude-opus-5-5", alias="FAA_LLM_MODEL")
-    llm_eval_model: str = Field(default="claude-sonnet-5-5", alias="FAA_LLM_EVAL_MODEL")
+    # --- LLM: which model ------------------------------------------------------
+    # Spec strings "<provider>:<model id>" (see faa.llm.providers). Switching model or
+    # provider is a config change only. Defaults chosen from probes: DECISIONS.md ADR-008.
+    llm_model: str = Field(default="prime:openai/gpt-oss-120b", alias="FAA_LLM_MODEL")
+    llm_eval_model: str = Field(
+        default="prime:deepseek/deepseek-v4.1-flash-1017", alias="FAA_LLM_EVAL_MODEL"
+    )
 
+    # --- LLM: generation + cost safety (docs/LLM_PROVIDERS.md) ----------------
+    llm_max_tokens: int = Field(default=4096, gt=0, alias="FAA_LLM_MAX_TOKENS")
+    llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0, alias="FAA_LLM_TEMPERATURE")
+    llm_effort: EffortSetting | None = Field(default="low", alias="FAA_LLM_EFFORT")
+    llm_max_concurrency: int = Field(default=8, gt=0, alias="FAA_LLM_MAX_CONCURRENCY")
+    llm_max_retries: int = Field(default=4, ge=0, alias="FAA_LLM_MAX_RETRIES")
+    llm_timeout_s: float = Field(default=120.0, gt=0, alias="FAA_LLM_TIMEOUT_S")
+    # Hard stop for one run (probe, eval, report batch) based on measured cost.
+    llm_run_budget_usd: float = Field(default=0.50, gt=0, alias="FAA_LLM_RUN_BUDGET_USD")
+
+    # --- LLM: credentials (one per provider; only the ones you use are needed) --
+    prime_api_key: SecretStr | None = Field(default=None, alias="PRIME_API_KEY")
+    prime_team_id: str | None = Field(default=None, alias="PRIME_TEAM_ID")
     anthropic_api_key: SecretStr | None = Field(default=None, alias="ANTHROPIC_API_KEY")
+    openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
     groq_api_key: SecretStr | None = Field(default=None, alias="GROQ_API_KEY")
     azure_openai_api_key: SecretStr | None = Field(default=None, alias="AZURE_OPENAI_API_KEY")
-    azure_openai_endpoint: str | None = Field(default=None, alias="AZURE_OPENAI_ENDPOINT")
+    azure_openai_base_url: str | None = Field(default=None, alias="AZURE_OPENAI_BASE_URL")
+    custom_llm_api_key: SecretStr | None = Field(default=None, alias="CUSTOM_LLM_API_KEY")
+    custom_llm_base_url: str | None = Field(default=None, alias="CUSTOM_LLM_BASE_URL")
+
+    @field_validator("llm_effort", mode="before")
+    @classmethod
+    def _blank_effort_is_none(cls, v: object) -> object:
+        """`FAA_LLM_EFFORT=` or `none` means: do not send an effort/reasoning setting."""
+        if isinstance(v, str) and v.strip().lower() in {"", "none"}:
+            return None
+        return v
 
     # --- Derived paths ---------------------------------------------------------
     @property

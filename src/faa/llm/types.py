@@ -26,6 +26,9 @@ class ToolCall:
     id: str
     name: str
     arguments: dict[str, Any]
+    # Set when the provider returned arguments that were not valid JSON. That is a
+    # model mistake, not a provider error; `arguments` is then empty.
+    parse_error: str | None = None
     type: Literal["tool_call"] = "tool_call"
 
 
@@ -61,7 +64,8 @@ class ToolSpec:
 @dataclass(frozen=True)
 class Usage:
     input_tokens: int = 0
-    output_tokens: int = 0
+    output_tokens: int = 0  # includes reasoning tokens where the provider bills them so
+    reasoning_tokens: int = 0  # hidden "thinking" tokens, when the provider reports them
     cache_read_input_tokens: int = 0
     cache_creation_input_tokens: int = 0
 
@@ -75,6 +79,15 @@ class LLMResponse:
     usage: Usage = field(default_factory=Usage)
     provider: str = ""
     raw_content: list[Any] | None = None
+    raw_stop_reason: str | None = None
+    latency_s: float | None = None
+    # Measured cost from `usage` x the model's price; None when the price is unknown.
+    cost_usd: float | None = None
+
+    @property
+    def truncated(self) -> bool:
+        """The answer hit max_tokens and was cut off. Never score it as a normal answer."""
+        return self.stop_reason == "max_tokens"
 
     def to_message(self) -> Message:
         """The assistant turn to append to the conversation before tool results."""
@@ -90,9 +103,30 @@ class LLMResponse:
         )
 
 
+@dataclass(frozen=True)
+class GenerationDefaults:
+    """Applied when a call leaves a knob unset. max_tokens is never unbounded."""
+
+    max_tokens: int = 4096
+    temperature: float = 0.0
+    effort: Effort | None = None
+
+
 class LLMError(RuntimeError):
-    """Raised for provider failures the caller should handle (after SDK retries)."""
+    """Base class for LLM failures the caller should handle."""
 
 
-class LLMRefusalError(LLMError):
-    """The model (and any fallback chain) declined the request."""
+class LLMProviderError(LLMError):
+    """Transport/provider failure (after SDK retries): 429, 5xx, network, bad key, 404 model.
+
+    Recorded separately from model mistakes in probes and evals: an error is not an answer.
+    """
+
+    def __init__(self, message: str, *, status_code: int | None = None, retryable: bool = False):
+        super().__init__(message)
+        self.status_code = status_code
+        self.retryable = retryable
+
+
+class BudgetExceededError(LLMError):
+    """A run's measured spend reached its cost budget; stop before paying for more."""

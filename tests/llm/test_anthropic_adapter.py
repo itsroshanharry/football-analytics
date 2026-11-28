@@ -1,9 +1,7 @@
 from types import SimpleNamespace
 from typing import Any
 
-import pytest
-
-from faa.llm import LLMRefusalError, Message, TextPart, ToolCall, ToolResult, ToolSpec
+from faa.llm import Message, TextPart, ToolCall, ToolResult, ToolSpec
 from faa.llm.anthropic_client import (
     FALLBACK_BETA,
     AnthropicClient,
@@ -98,7 +96,19 @@ def test_complete_sends_fallbacks_and_effort() -> None:
     assert "tools" not in sdk.kwargs
 
 
-def test_complete_raises_on_refusal() -> None:
+def test_refusal_is_returned_not_raised() -> None:
     sdk = _FakeSDK(_sdk_response([], stop_reason="refusal"))
-    with pytest.raises(LLMRefusalError):
-        AnthropicClient("claude-opus-5-5", sdk_client=sdk).complete([Message("user", "x")])
+    r = AnthropicClient("claude-opus-5-5", sdk_client=sdk).complete([Message("user", "x")])
+    assert r.stop_reason == "refusal"
+
+
+def test_temperature_not_sent_and_json_schema_mapped() -> None:
+    sdk = _FakeSDK(_sdk_response([SimpleNamespace(type="text", text="{}")]))
+    client = AnthropicClient("claude-opus-5-5", sdk_client=sdk)
+    client.complete([Message("user", "x")], temperature=0.7, json_schema={"type": "object"})
+    assert "temperature" not in sdk.kwargs
+    assert sdk.kwargs["output_config"]["format"] == {
+        "type": "json_schema",
+        "schema": {"type": "object"},
+    }
+    assert sdk.kwargs["max_tokens"] == 4096

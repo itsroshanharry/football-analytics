@@ -3,9 +3,13 @@ from typing import Any
 import pytest
 
 from faa.config import Settings
-from faa.llm import LLMClient, LLMResponse, Message, get_llm_client
+from faa.llm import LLMClient, LLMResponse, Message, get_llm_client, parse_model_spec
 from faa.llm.anthropic_client import AnthropicClient
 from faa.llm.fake import ScriptedLLMClient
+from faa.llm.openai_compat import OpenAICompatClient
+from faa.llm.pricing import ModelPricing
+
+PRICE = ModelPricing(0.35, 0.75)
 
 
 def _settings(**env: Any) -> Settings:
@@ -14,24 +18,71 @@ def _settings(**env: Any) -> Settings:
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("FAA_LLM_PROVIDER", "FAA_LLM_MODEL", "FAA_LLM_EVAL_MODEL"):
-        monkeypatch.delenv(var, raising=False)
+    import os
+
+    for var in list(os.environ):
+        if var.startswith("FAA_LLM_") or var.endswith("_API_KEY"):
+            monkeypatch.delenv(var, raising=False)
 
 
-def test_factory_default_is_anthropic() -> None:
-    client = get_llm_client(_settings(ANTHROPIC_API_KEY="test-key"))
-    assert isinstance(client, AnthropicClient)
-    assert client.model == "claude-opus-5-5"
+def test_parse_model_spec() -> None:
+    ms = parse_model_spec("prime:openai/gpt-oss-120b")
+    assert (ms.provider, ms.model) == ("prime", "openai/gpt-oss-120b")
+    assert str(ms) == "prime:openai/gpt-oss-120b"
+    assert parse_model_spec("custom:org/model:v2").model == "org/model:v2"
 
 
-def test_factory_eval_model() -> None:
-    client = get_llm_client(_settings(ANTHROPIC_API_KEY="test-key"), for_evals=True)
-    assert client.model == "claude-sonnet-5-5"
+@pytest.mark.parametrize("bad", ["gpt-4o", "nope:model", "prime:", ":model"])
+def test_parse_model_spec_rejects(bad: str) -> None:
+    with pytest.raises(ValueError):
+        parse_model_spec(bad)
 
 
-def test_factory_unimplemented_provider() -> None:
-    with pytest.raises(NotImplementedError):
-        get_llm_client(_settings(FAA_LLM_PROVIDER="groq"))
+def test_default_model_is_prime_openai_compat() -> None:
+    client = get_llm_client(settings=_settings(PRIME_API_KEY="k"), pricing=PRICE)
+    assert isinstance(client, OpenAICompatClient)
+    assert client.provider == "prime"
+    assert client.model == "openai/gpt-oss-120b"
+
+
+def test_switch_provider_by_spec_only() -> None:
+    s = _settings(ANTHROPIC_API_KEY="k", OPENAI_API_KEY="k2")
+    claude = get_llm_client("anthropic:claude-opus-5-5", settings=s)
+    assert isinstance(claude, AnthropicClient)
+    assert claude.pricing is not None  # static price table
+    oai = get_llm_client("openai:gpt-5-mini", settings=s, pricing=PRICE)
+    assert isinstance(oai, OpenAICompatClient)
+    assert oai._max_tokens_param == "max_completion_tokens"
+
+
+def test_generation_defaults_come_from_settings() -> None:
+    s = _settings(PRIME_API_KEY="k", FAA_LLM_MAX_TOKENS=1000, FAA_LLM_TEMPERATURE=0.3)
+    client = get_llm_client(settings=s, pricing=PRICE)
+    assert isinstance(client, OpenAICompatClient)
+    assert client.defaults.max_tokens == 1000
+    assert client.defaults.temperature == 0.3
+
+
+def test_blank_effort_means_none() -> None:
+    assert _settings(FAA_LLM_EFFORT="").llm_effort is None
+    assert _settings(FAA_LLM_EFFORT="none").llm_effort is None
+    assert _settings().llm_effort == "low"
+
+
+def test_missing_key_is_a_clear_error() -> None:
+    with pytest.raises(ValueError, match="PRIME_API_KEY"):
+        get_llm_client("prime:openai/gpt-oss-20b", settings=_settings(), pricing=PRICE)
+
+
+def test_custom_provider_needs_base_url() -> None:
+    with pytest.raises(ValueError, match="base URL"):
+        get_llm_client("custom:m", settings=_settings(CUSTOM_LLM_API_KEY="k"), pricing=PRICE)
+    client = get_llm_client(
+        "custom:m",
+        settings=_settings(CUSTOM_LLM_API_KEY="k", CUSTOM_LLM_BASE_URL="http://localhost:8000/v1"),
+        pricing=PRICE,
+    )
+    assert client.provider == "custom"
 
 
 def test_scripted_client_satisfies_protocol() -> None:

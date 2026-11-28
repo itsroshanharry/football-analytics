@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from faa.llm.types import Effort, LLMResponse, Message, ToolSpec
 
@@ -30,8 +31,10 @@ class ScriptedLLMClient:
         *,
         system: str | None = None,
         tools: Sequence[ToolSpec] | None = None,
-        max_tokens: int = 16000,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
         effort: Effort | None = None,
+        json_schema: dict[str, Any] | None = None,
     ) -> LLMResponse:
         self.calls.append(RecordedCall(list(messages), system, list(tools or [])))
         if not self.responses:
