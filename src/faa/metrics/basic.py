@@ -10,7 +10,9 @@ import polars as pl
 
 from faa.metrics.core import EventFilter, MetricResult, apply_filter, enrich, ids, teams_of
 
-ON_TARGET = ("Goal", "Saved", "Saved To Post")
+# Exact StatsBomb spellings ("Saved to Post", lower-case "to"). "Saved Off Target" is a
+# save of a shot that was going wide, so it is not on target.
+ON_TARGET = ("Goal", "Saved", "Saved to Post")
 
 
 def _per_team(

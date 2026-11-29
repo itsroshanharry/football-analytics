@@ -22,6 +22,7 @@ Data: StatsBomb.
 | D11 | **StatsBomb possessions absorb quick win-backs.** A new possession starts only once the other team establishes control, so a ball lost and regained within seconds usually stays one possession. Possession-based counter-press or turnover counts badly undercount. | Possession-based counter-press regains: 1/33 and 1/45 in the final; event-based: 51/159 and 41/168 (24–34% across 3 matches) |
 | D12 | StatsBomb `player` is the full legal name ("Lionel Andrés Messi Cuccittini", "Kylian Mbappé Lottin"). The common name is in `lineups.nickname` (null when it equals the full name). | First chart labels read "Cuccittini" and "Lottin" |
 | D13 | StatsBomb `minute` is elapsed minutes (a goal at 22:15 has minute 22). Official reports use the match clock (23'). | WC 2022 final goal minutes: data 22/35/79/80/107/117, official 23/36/80/81/108/118 |
+| D14 | StatsBomb outcome strings must match exactly. It's "Saved to Post" (lower-case "to"), and the first `shots_on_target` used "Saved To Post", missing 3 WC 2022 shots. Validate constants against `SELECT DISTINCT` on the real data. | Distinct shot outcomes: Off T 448, Blocked 379, Saved 346, Goal 195, Wayward 85, Post 36, Saved to Post 3, Saved Off Target 2 |
 | D10 | WC 2022 scale: 234,637 events, 1,494 shots (41 in shootouts), 3.08M player positions in 360 frames. Full ingest takes 76 s (51 s from cache). | `uv run faa ingest` | DATA_DICTIONARY.md |
 
 ## 2. xG model (Phase 1, 2026-11-28)

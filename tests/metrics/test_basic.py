@@ -64,6 +64,15 @@ def test_shots_on_target_and_filters(df) -> None:  # type: ignore[no-untyped-def
     assert basic.shots(df, EventFilter(minute_from=0, minute_to=30)).values == {N: 1, S: 1}
 
 
+def test_on_target_uses_exact_statsbomb_spellings() -> None:
+    evs = [
+        shot(1, [110.0, 40.0], outcome="Saved to Post"),
+        shot(2, [110.0, 40.0], outcome="Saved Off Target"),
+        shot(3, [110.0, 40.0], outcome="Post"),
+    ]
+    assert basic.shots_on_target(frame(evs), EventFilter()).values == {N: 1}
+
+
 def test_goals_include_own_goals(df) -> None:  # type: ignore[no-untyped-def]
     r = basic.goals(df, EventFilter())
     assert r.values == {N: 2, S: 1}
