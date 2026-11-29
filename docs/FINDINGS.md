@@ -66,3 +66,29 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 | P4 | Windows CLIs can crash printing symbols. | Set `PYTHONUTF8=1` |
 | P5 | Real StatsBomb files must never be committed, including as test fixtures. | Tests use invented fixtures (`tests/fixtures.py`) |
 | P6 | Pre-commit hooks can fix files during a failed commit, and the fix then rides along with the next commit. | Re-stage and check `git show --stat` before pushing |
+
+---
+
+## 5. For the final README (Phase 8): plain-language explanations to include
+
+These explanations came up while reviewing the project. They make the README readable for non-ML readers (coaches, analysts, recruiters).
+
+- **Train / validation / test, as a student and an exam.**
+  - **Training shots (85% of pool matches)** are the textbook exercises the model learns from.
+  - **Validation (15% of pool matches)** is practice papers. They are never studied from, only used to check progress during training.
+  - **WC 2022** is the final exam, sat once at the end.
+
+  Checking on the textbook hides memorising, and checking on the final exam would be cheating. The split is by *match*, so shots from one game never sit on both sides.
+- **Boosting and early stopping, as a line of tutors.** XGBoost adds one small decision tree per iteration. Each one is a tutor who fixes the mistakes the earlier ones left. After each tutor the practice score is checked. Up to 3,000 were allowed, with the rule "stop if 100 in a row bring no improvement". The best point was **tree 462**, and the model was rolled back to it. Too few tutors and the student hasn't learned enough; too many and it memorises textbook quirks (overfitting).
+- **Why XGBoost beats logistic regression here.** Trees learn combinations, such as "close range AND keeper out of position AND not a header". Logistic regression only adds up separate effects.
+- **Metrics in one line each:**
+  - **Log loss:** how surprised the model was by what happened; it punishes confident mistakes heavily.
+  - **Brier:** mean squared error of the probabilities; capped at 1 per shot.
+  - **AUC:** the chance a random goal got a higher xG than a random miss.
+  - **Calibration:** when it says 20%, do 20% go in?
+  - **ECE:** the average miss from the calibration diagonal.
+- **Confidence intervals by bootstrap.** Re-score both models on 1,000 random re-samples of the matches. If the 95% range of the gap includes zero, say "on par", not "better".
+- **Ablations and size-matched controls.** Remove one ingredient and retrain to see what it was worth. For "does old data hurt?", compare the era cut with cutting the same number of random matches, five times. If the two look alike, the effect is less data, not old football.
+- **Why it's cheap.** About 65k shots × 30 features is a few MB of numbers. Seven models plus ten controls train in about a minute on a laptop CPU, with no GPU or cloud. LLMs are kept for language (understanding questions, choosing tools, explaining). Every number comes from tested code and models like this one.
+- **Storage.** Parquet is compressed, columnar, typed table files, one per match per table. DuckDB is an in-file SQL database ("SQLite for analytics"), loaded from them.
+- **ADRs.** Short dated decision records (what was decided, why, what was rejected) in DECISIONS.md.
