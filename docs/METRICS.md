@@ -137,6 +137,18 @@ Every metric in `src/faa/metrics` and every trained model gets an entry here (CL
 - **Breakdowns:** `values` = count per routine; `details.by_routine` and `details.deliveries` hold the rest.
 - **Validation:** fixtures; regression. Corner counts match SQL (11, 11, 8).
 
+## Combining results (`faa.metrics.aggregate`)
+- **Functions:** `differences(a, b)`, `tournament_table(metric, results)`, `leader(metric, values)`. Pure, over `MetricResult`s; the tools `compare_metric` and `tournament_metric` call them.
+- **`differences`:** for each key with a number on both sides, `b_minus_a` (rounded to 4 dp) and `pct_change` = 100 · (b − a) / a (1 dp; `None` when a = 0). If the sides share no key but each has exactly one (Argentina vs France), those two are compared.
+- **`tournament_table`:** one row per team (or player) over many per-match results.
+  - **Summed** (shots, shots on target, goals, xG, passes, pressures, high turnovers, xT): `value` = total, `per_match` = total / matches the key appears in.
+  - **Pooled ratios:** PPDA = Σ opponent passes / Σ defensive actions; pass completion = Σ completed / Σ attempted (from `passes` results); counter-press regains = Σ regains / Σ losses. A mean of match ratios would weight a 10-pass match like a 500-pass one.
+  - **Averaged:** possession share = mean of match shares (each match counts once).
+  - **Ranking:** rank 1 = highest, except PPDA (lowest = most intense press). Ties keep alphabetical order and consecutive ranks.
+- **`leader`:** the highest and lowest key when there are ≥ 2 distinct numbers; for PPDA also `most_intense_press` (the lowest). It exists because models read PPDA backwards (FINDINGS A6).
+- **Validation:** hand-computed fixtures in `tests/metrics/test_aggregate.py`, including a case where pooling (30 / 11 = 2.73) differs from the mean of match PPDAs (6.0).
+- **Real data:** across WC 2022, Mexico pressed most intensely (pooled PPDA 9.58 over 3 matches), then Spain (10.35) and England (11.54). Mbappé added the most xT (1.5693 over 7 matches), just ahead of Messi (1.5678): equal at 2 decimals.
+
 ## Derived tables (`faa metrics build`)
 - **`possessions`:** `build_possessions`, one row per possession. Columns: team, period, start minute and seconds, end seconds, play pattern, start location and type (first event by the team in possession), shots, goals and xG.
 - **`passes_enriched`:** `faa.metrics.derived.passes_enriched`, every pass. Columns: recipient, type, height, length, cross, start and end, completion, completed final-third and box entries, progressive flag, and xT added (completed open-play passes only).
