@@ -9,15 +9,28 @@ Data: StatsBomb.
 ```
 question → planner → executor ⇄ tools → composer → verifier ─ok─→ answer + evidence
                │          (bounded loop)      ▲          │
-               └─ out_of_scope / ambiguous ───┘          └─unsupported number→ composer (≤ 2 retries) → fail safe
+               └─ out_of_scope / ambiguous ───┘          └─check failed→ composer (≤ 2 retries) → fail safe
 ```
 
 | Node | What it does | Code |
 |---|---|---|
-| **planner** | Classifies the question (lookup, metric, comparative, multi_step, chart, false_premise, out_of_scope, ambiguous) and drafts 1–4 steps naming tools. Structured output, and it states no numbers. Out-of-scope and ambiguous questions skip the tools. | `graph.py` `Agent.plan`, prompt `prompts/planner.md` |
-| **executor** | A tool-calling loop over the seven analyst tools, at most 6 rounds. Tool errors go back to the LLM verbatim, so it fixes its own calls ("Did you mean ['Argentina']?"). If it stops after only discovery calls (`list_matches`, `list_metrics`), it gets **one nudge** to fetch the facts. | `Agent.execute`, `prompts/executor.md` |
+| **planner** | Classifies the question (lookup, metric, comparative, multi_step, chart, false_premise, out_of_scope, ambiguous), drafts 1–4 steps naming tools, and lists the **`filters` the question imposes** (team, player, period, minutes, zone). Structured output, and it states no numbers. Out-of-scope and ambiguous questions skip the tools. | `graph.py` `Agent.plan`, prompt `prompts/planner.md` |
+| **executor** | A tool-calling loop over the nine analyst tools, at most 6 rounds. Tool errors go back to the LLM verbatim, so it fixes its own calls ("Did you mean ['Argentina']?"). Code may send two one-time nudges (below). | `Agent.execute`, `prompts/executor.md` |
 | **composer** | Writes the answer from the tool results only, as structured output `{status, answer, key_numbers}`. Statuses: answered, premise_corrected, refused, needs_clarification. | `Agent.compose`, `prompts/composer.md` |
-| **verifier** | **Code, not an LLM.** Every number in the answer and `key_numbers` must match a number in the tool results, the question or the fixed product scope (2022, 64 matches), at the answer's precision. Rounding is allowed; arithmetic is not. A tool `minute` also supports minute + 1 (the match clock), ordinals are checked, number words ("twice") are checked, and event UUIDs are ignored. A failure sends the draft back with feedback; after 2 retries the agent fails safe. | `verifier.py` |
+| **verifier** | **Code, not an LLM.** Three checks (below). A failure sends the draft back with feedback naming the problem; after 2 retries the agent fails safe. | `verifier.py` |
+
+**Executor nudges,** each sent at most once and decided by code:
+- **fetch:** it stopped after only discovery calls (`list_matches`, `list_metrics`).
+- **filters:** a filter the planner listed ("first 30 minutes", "which Argentina player") appears in none of its data calls (`missing_filters`).
+
+Differences come from `compare_metric` and cross-match rankings from `tournament_metric`, so the LLM never does arithmetic.
+
+**Verifier checks,** on the answer and `key_numbers`:
+1. **Support:** every number matches a number in the tool results, the question or the fixed product scope (2022, 64 matches), at the answer's precision. Rounding is allowed; arithmetic is not. Pitch coordinates are not facts. A tool `minute` also supports minute + 1 (the match clock); ordinals and number words ("twice") are checked; event UUIDs are ignored.
+2. **Attribution:** a number written next to a team or player must belong to that name in a tool result ("France 9.77" fails when 9.77 is Argentina's). Minutes and values that also appear without an owner (totals, the question) are exempt.
+3. **Pressing direction:** "X pressed more" must match the tool's `most_intense_press` (lowest PPDA).
+
+Replayed on 96 logged answers the old verifier had passed, the new checks rejected 3: two real reversed-PPDA answers (gpt-oss-20b, gpt-5.4-nano) and one false alarm (a goal minute next to "Argentina"), which led to the minute exemption (FINDINGS A11).
 
 **Evidence is attached by code.** For every successful tool call it records the tool, its parameters, the event IDs and the chart references. The LLM never writes evidence, so it can't invent it.
 
@@ -30,7 +43,7 @@ question → planner → executor ⇄ tools → composer → verifier ─ok─�
 - Every LLM call goes through `MeteredClient`, with a hard per-command budget, a JSONL log of each call and a concurrency cap.
 - Each run is traced to `logs/agent/runs-*.jsonl`, with the question, plan, tool calls, verifier reports, final answer, tokens, cost and latency.
 
-**Prompts** are versioned Markdown files (`prompts/*.md`, with a version header). The current versions are planner v2, executor v4 and composer v4. They use placeholders, not real names, in examples (FINDINGS A7).
+**Prompts** are versioned Markdown files (`prompts/*.md`, with a version header). The current versions are planner v3, executor v5 and composer v5. They use placeholders, not real names, in examples (FINDINGS A7).
 
 **Models per role (ADR-022):** the executor uses `FAA_LLM_MODEL`. The planner and composer can take their own (`FAA_LLM_PLANNER_MODEL`, `FAA_LLM_COMPOSER_MODEL`, or `--planner-model` / `--composer-model`). A model comparison is in [MODEL_PROBES.md](MODEL_PROBES.md).
 
