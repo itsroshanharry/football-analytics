@@ -191,5 +191,20 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Labels:** direct labels or legends, with lineup nicknames for names.
 - **Data alongside the image:** every chart returns its exact data, which the verifier, evals and the Phase 6 UI will use. Phase 6 redraws charts interactively from that data. The PNGs are for reports.
 
+## ADR-019: Tool layer: one registry, MCP 2.x low-level server
+- **Date:** 2026-11-29 · **Phase:** 3 · **Status:** Accepted
+- **One registry:** the seven tools live in `faa.tools.registry` as (pydantic input model with `extra="forbid"`, function). The MCP server (`faa.tools.server`) and, in Phase 4, the agent both call `call_tool`, so validation, provenance and caps exist exactly once.
+- **Low-level `mcp.server.Server`, not `MCPServer`:** the SDK resolved to **mcp 2.3.0**, where `FastMCP` was renamed `MCPServer` and the decorator API changed. `MCPServer` builds schemas from function signatures, which would duplicate every pydantic model. The low-level server takes `on_list_tools`/`on_call_tool` callbacks and publishes each model's JSON schema as is.
+- **Response shape:** `{"result", "provenance"}`. Provenance holds the tool, params, event IDs (100 inline; the rest behind a handle that `get_events` pages 50 at a time), row counts and the resolved filters. `query_events` returns at most 200 rows per call, and lists inside results are capped at 100.
+- **Names:**
+  - **Input:** case-insensitive teams; players by full name, common name or a unique surname.
+  - **Output:** common names (StatsBomb's `player` is the full legal name, FINDINGS D12).
+  - **Errors:** ambiguous or unknown names raise `ToolError`s that list the options.
+- **Errors:** a `ToolError` becomes MCP `isError` with a message the agent can act on. Input validation errors are turned into the same readable form.
+- **Phase 3 "Done when":** met.
+  - Tools are callable from an MCP client: an in-process `mcp.Client`, and the real server as a stdio subprocess (as Claude Desktop and MCP Inspector launch it) on WC 2022 data.
+  - Integration tests cover every tool.
+  - Running the official Inspector CLI via `npx` was blocked by this session's permissions; the command is in TOOLS.md for the owner.
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.

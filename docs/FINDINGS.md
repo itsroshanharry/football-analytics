@@ -73,6 +73,9 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 | P5 | Real StatsBomb files must never be committed, including as test fixtures. | Tests use invented fixtures (`tests/fixtures.py`) |
 | P7 | A scripted find-and-replace that matches nothing fails silently, for example after the formatter has re-wrapped the line. The shot-map legend fix "applied" but changed nothing. | Edit scripts must require exactly one match; check the result (re-render the chart) |
 | P8 | Hand-computed fixture expectations can be wrong too. PPDA was first expected as 1.0, but the fixture's throw-in pass also counts, giving 1.5. | When a hand-computed test fails, re-derive by hand before touching the code |
+| P9 | **`mcp` 2.x is a breaking major version.** `FastMCP` became `MCPServer`, the low-level `Server` takes `on_list_tools`/`on_call_tool` callbacks instead of decorators, types use snake_case fields (`input_schema`, `structured_content`, `is_error`), and `mcp.Client(server)` connects in-process for tests. | Read the installed package before writing code; see ADR-019 |
+| P10 | **DuckDB 2.x refuses a new query while a result is still open.** `execute(...).fetchone()` leaves the result unfinished, and the next query raises `ResourceInUseException`. | Use `fetchall()`, or `con.sql(...)` → Arrow |
+| P11 | Test fixtures must look like real matches. A fixture team with no events disappeared from per-team results, and fixture event IDs repeated across matches, which broke an ID join. Real matches always have both teams' Starting XI, and StatsBomb IDs are UUIDs. | `tests/tools/conftest.py` `ToolSource` |
 | P6 | Pre-commit hooks can fix files during a failed commit, and the fix then rides along with the next commit. | Re-stage and check `git show --stat` before pushing |
 
 ---
