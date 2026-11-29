@@ -166,3 +166,17 @@ def test_scope_facts_are_allowed_in_a_clarifying_question(ctx: ToolContext) -> N
     )
     a = _ask(Agent(ScriptedLLMClient([plan, ask]), InProcessTools(ctx)), "How did we do?")
     assert a.verified and a.status == "needs_clarification"
+
+
+def test_provider_error_is_recorded_not_raised(ctx: ToolContext) -> None:
+    from faa.llm.types import LLMProviderError
+
+    class RateLimited(ScriptedLLMClient):
+        async def acomplete(self, *a: Any, **k: Any) -> LLMResponse:
+            raise LLMProviderError(
+                "prime: rate limited after retries", status_code=429, retryable=True
+            )
+
+    a = _ask(Agent(RateLimited([]), InProcessTools(ctx)))
+    assert a.status == "provider_error" and not a.verified
+    assert "not an answer" in a.answer and "rate limited" in a.answer

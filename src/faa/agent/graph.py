@@ -25,7 +25,7 @@ from faa.agent.tool_backend import ToolBackend, ToolResult
 from faa.agent.verifier import VerifierReport, verify
 from faa.llm.base import LLMClient
 from faa.llm.metered import MeteredClient
-from faa.llm.types import LLMResponse, Message, TextPart, ToolCall
+from faa.llm.types import LLMProviderError, LLMResponse, Message, TextPart, ToolCall
 from faa.llm.types import ToolResult as LLMToolResult
 
 CATEGORIES = [
@@ -77,6 +77,7 @@ FETCH_NUDGE = (
 # The product scope is a fixed fact the agent may always state (CLAUDE.md rule 9).
 SCOPE_FACTS = "FIFA World Cup 2022, 64 matches"
 TOOL_RESULT_CHARS = 6000  # per tool result shown to the LLM
+PROVIDER_ERROR = "The language-model provider failed ({}). This is not an answer; please retry."
 FAIL_SAFE = (
     "I couldn't verify every number in my draft answer against the tool results, so I'm not "
     "giving it. Try asking for one specific metric, team or time window."
@@ -124,7 +125,8 @@ class State(TypedDict, total=False):
 @dataclass
 class AgentAnswer:
     question: str
-    status: str  # answered | premise_corrected | refused | needs_clarification | unverified
+    # answered | premise_corrected | refused | needs_clarification | unverified | provider_error
+    status: str
     answer: str
     key_numbers: list[dict[str, str]]
     category: str
@@ -288,7 +290,20 @@ class Agent:
     async def ask(self, question: str) -> AgentAnswer:
         started = time.perf_counter()
         self._responses = []
-        s: State = await self.graph.ainvoke({"question": question})
+        try:
+            s: State = await self.graph.ainvoke({"question": question})
+        except LLMProviderError as e:
+            # A provider failure (rate limit, outage) is not an answer: record it as an
+            # error, never as a wrong answer (docs/LLM_PROVIDERS.md rule 7).
+            s = {
+                "question": question,
+                "plan": {"category": "unknown", "plan": []},
+                "final": {
+                    "status": "provider_error",
+                    "answer": PROVIDER_ERROR.format(e),
+                    "key_numbers": [],
+                },
+            }
         final, plan = s["final"], s["plan"]
         results = s.get("tool_results", [])
         reports = s.get("reports", [])
