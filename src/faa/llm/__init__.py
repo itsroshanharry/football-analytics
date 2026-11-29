@@ -39,6 +39,7 @@ __all__ = [
     "ToolResult",
     "ToolSpec",
     "Usage",
+    "get_app_llm_client",
     "get_llm_client",
     "parse_model_spec",
 ]
@@ -88,3 +89,19 @@ def get_llm_client(
         max_retries=s.llm_max_retries,
         timeout_s=s.llm_timeout_s,
     )
+
+
+def get_app_llm_client(spec: str | None = None, *, settings: Settings | None = None) -> LLMClient:
+    """The app's client: `spec` (default FAA_LLM_MODEL), then FAA_LLM_FALLBACK_MODELS in
+    order if its provider fails (rate limit, outage, unserved). One model, no wrapper,
+    when no fallbacks are set. Not for probes or evals."""
+    from faa.llm.fallback import FallbackClient
+
+    s = settings or get_settings()
+    first = spec or s.llm_model
+    chain = [first] + [
+        m.strip() for m in s.llm_fallback_models.split(",") if m.strip() and m.strip() != first
+    ]
+    if len(chain) == 1:
+        return get_llm_client(first, settings=s)
+    return FallbackClient([get_llm_client(m, settings=s) for m in chain])

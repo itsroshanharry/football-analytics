@@ -35,8 +35,11 @@ class LLMClient(Protocol):
     never "uncapped" or "provider default".
     """
 
-    provider: str
-    model: str
+    @property
+    def provider(self) -> str: ...
+
+    @property
+    def model(self) -> str: ...
 
     def complete(
         self,

@@ -43,7 +43,7 @@ async def run_questions(
     from faa.agent.graph import Agent
     from faa.agent.tool_backend import InProcessTools, MCPTools
     from faa.config import get_settings
-    from faa.llm import get_llm_client
+    from faa.llm import get_app_llm_client
     from faa.llm.metered import CostMeter, JsonlRecorder, MeteredClient
     from faa.tools.context import ToolContext
 
@@ -54,7 +54,9 @@ async def run_questions(
     meter = CostMeter(budget_usd)  # one budget across every role
 
     def metered(spec: str | None) -> MeteredClient:
-        return MeteredClient(get_llm_client(spec, settings=s), meter, calls, s.llm_max_concurrency)
+        # The app falls back to FAA_LLM_FALLBACK_MODELS if a provider fails (ADR-025).
+        inner = get_app_llm_client(spec, settings=s)
+        return MeteredClient(inner, meter, calls, s.llm_max_concurrency)
 
     llm = metered(model)
     planner = metered(planner_model or s.llm_planner_model or model)

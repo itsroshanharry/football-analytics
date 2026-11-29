@@ -7,8 +7,9 @@ The LLM layer (`src/faa/llm`) is provider-agnostic. Agent, report and eval code 
 Set the spec in `.env` (see `.env.example`):
 
 ```
-FAA_LLM_MODEL=prime:openai/gpt-6-luna      # the agent (ADR-024); fallback prime:openai/gpt-oss-120b
+FAA_LLM_MODEL=prime:openai/gpt-6-luna      # the agent (ADR-024)
 FAA_LLM_EVAL_MODEL=prime:openai/gpt-6-luna # CI eval subset
+FAA_LLM_FALLBACK_MODELS=prime:openai/gpt-oss-120b,prime:google/gemini-2.5-flash  # app only (ADR-025)
 ```
 
 | Provider | Spec example | Adapter | Key env var | Notes |
@@ -20,6 +21,8 @@ FAA_LLM_EVAL_MODEL=prime:openai/gpt-6-luna # CI eval subset
 | `custom` | `custom:<model>` | OpenAI-compatible | `CUSTOM_LLM_API_KEY` + `CUSTOM_LLM_BASE_URL` | Azure OpenAI's v1 API (`https://<resource>.openai.azure.com/openai/v1/`, model = deployment name), vLLM, a LiteLLM proxy, OpenRouter, and so on. |
 
 Prime's gateway also lists Claude, GPT and Gemini models (e.g. `prime:anthropic/claude-sonnet-5.5`), billed to the Prime wallet. Gateway models can be listed but unserved or rate-limited (DeepSeek v4.1 Flash was, on two days), so probe them first and keep a Prime-hosted fallback.
+
+**Fallback (app only).** `faa ask` wraps each role's model in `FallbackClient` (`faa.llm.fallback`). On a provider failure that another model might not share (429, 404, 408, 409, 5xx, network), it moves to the next model in `FAA_LLM_FALLBACK_MODELS` and stays there for 5 minutes before trying the primary again. Bad requests and bad keys (400/401/403) are raised, not retried elsewhere. Each logged call records the model that answered. Probes and evals never fall back, because they measure one model.
 
 Add a new OpenAI-compatible provider with one entry in `faa.llm.providers.PROVIDERS` and one settings field for its key.
 
