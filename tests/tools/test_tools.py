@@ -140,3 +140,8 @@ def test_get_events_by_id(ctx: ToolContext) -> None:
     assert r["events"][0]["details"]["shot"]["statsbomb_xg"] == 0.1
     with pytest.raises(ToolError, match="exactly one"):
         call_tool(ctx, "get_events", {})
+
+
+def test_list_matches_empty_result_explains(ctx: ToolContext) -> None:
+    r = _call(ctx, "list_matches", team="Northland", stage="Final")["result"]
+    assert r["count"] == 0 and "retry with only the team" in r["note"]

@@ -246,7 +246,10 @@ def list_matches(ctx: ToolContext, p: ListMatchesIn) -> ToolOutput:
             "result": {
                 "matches": rows,
                 "count": len(rows),
-                "note": "Scores exclude penalty shootouts.",
+                "note": "Scores exclude penalty shootouts."
+                if rows
+                else "No match fits all these filters. Teams play in several stages: if you "
+                "guessed a stage, retry with only the team(s).",
             },
             "provenance": ctx.provenance("list_matches", p.model_dump(), row_count=len(rows)),
         }
