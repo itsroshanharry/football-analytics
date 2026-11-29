@@ -96,3 +96,17 @@ def test_possession_is_a_mean_of_matches():
 def test_unsupported_metric_raises():
     with pytest.raises(ValueError):
         tournament_table("pass_network", [])
+
+
+def test_window_minutes_and_per_90():
+    import polars as pl
+
+    from faa.metrics.aggregate import per_90, window_minutes
+    from faa.metrics.core import EventFilter
+
+    ev = pl.DataFrame({"match_id": [1] * 4, "period": [1, 1, 2, 2], "minute": [0, 44, 45, 94]})
+    assert window_minutes(ev, EventFilter(1)) == 95
+    assert window_minutes(ev, EventFilter(1, period=1)) == 45
+    assert window_minutes(ev, EventFilter(1, minute_from=60)) == 35  # 60..94
+    assert window_minutes(ev, EventFilter(1, minute_from=200)) == 0
+    assert per_90({"A": 30, "B": None}, 45) == {"A": 60.0, "B": None}

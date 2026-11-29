@@ -10,7 +10,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from faa.metrics.core import MetricResult
+import polars as pl
+
+from faa.metrics.core import EventFilter, MetricResult, apply_filter
 
 # How each metric combines across matches.
 SUMMED = frozenset(
@@ -63,6 +65,27 @@ def differences(a: Mapping[str, Any], b: Mapping[str, Any]) -> list[dict[str, An
         }
         out.append(row)
     return out
+
+
+def window_minutes(events: pl.DataFrame, f: EventFilter) -> int:
+    """How many match minutes the filter's time window covers (period and minute filters
+    only). It starts at `minute_from` (else the first event) and ends at `minute_to` - 1
+    (else, or if earlier, the last event). 0 if the window has no events."""
+    time_only = EventFilter(f.match_id, None, None, f.period, f.minute_from, f.minute_to)
+    minutes = apply_filter(events, time_only)["minute"]
+    if minutes.is_empty():
+        return 0
+    first, last = int(minutes.min()), int(minutes.max())  # type: ignore[arg-type]
+    lo = f.minute_from if f.minute_from is not None else first
+    hi = min(f.minute_to - 1, last) if f.minute_to is not None else last
+    return hi - lo + 1
+
+
+def per_90(values: Mapping[str, Any], minutes: int) -> dict[str, float | None]:
+    """Counts scaled to 90 minutes, so windows of different length compare fairly."""
+    return {
+        k: round(90 * v / minutes, 2) if _num(v) and minutes else None for k, v in values.items()
+    }
 
 
 def _pooled_value(metric: str, results: Sequence[MetricResult], key: str) -> float | None:

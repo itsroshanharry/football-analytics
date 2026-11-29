@@ -20,10 +20,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from faa.metrics import basic, passing, pressing, set_pieces, xt
 from faa.metrics.aggregate import (
     COMPUTED_FROM,
+    SUMMED,
     TOURNAMENT_METRICS,
     differences,
     leader,
+    per_90,
     tournament_table,
+    window_minutes,
 )
 from faa.metrics.core import EventFilter, MetricResult
 from faa.tools.context import MAX_GET_EVENTS, ToolContext, ToolError, ToolOutput, cap_lists
@@ -480,12 +483,18 @@ def compare_metric(ctx: ToolContext, p: CompareMetricIn) -> ToolOutput:
     ids: list[str] = []
     unit = ""
     for key, side in (("a", p.a), ("b", p.b)):
-        r = _run_metric(ctx, p.name, _filter(ctx, side), kwargs)
+        f = _filter(ctx, side)
+        r = _run_metric(ctx, p.name, f, kwargs)
+        values = _values(ctx, p.name, r, p.by)
+        minutes = window_minutes(ctx.events(side.match_id), f)
         sides[key] = {
             "label": side.label or key,
             "filters": _common_names(_jsonable(r.filters), ctx.display_names()),
-            "values": _values(ctx, p.name, r, p.by),
+            "values": values,
+            "window_minutes": minutes,
         }
+        if p.name in SUMMED:
+            sides[key]["per_90"] = per_90(values, minutes)
         ids += r.event_ids
         unit = r.unit
     result: dict[str, Any] = {
@@ -496,6 +505,12 @@ def compare_metric(ctx: ToolContext, p: CompareMetricIn) -> ToolOutput:
         "differences": differences(sides["a"]["values"], sides["b"]["values"]),
         "note": "b_minus_a = b - a; pct_change is relative to a.",
     }
+    la, lb = sides["a"]["window_minutes"], sides["b"]["window_minutes"]
+    if p.name in SUMMED and la and lb and abs(la - lb) > 0.1 * max(la, lb):
+        result["caution"] = (
+            f"The windows differ in length (a {la} min, b {lb} min), so raw counts are not "
+            "comparable: use per_90, or a rate metric such as ppda for pressing intensity."
+        )
     if p.name == "ppda":
         result["reading"] = (
             "Lower PPDA = more intense press: a negative b_minus_a means b pressed more."

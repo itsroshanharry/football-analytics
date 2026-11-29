@@ -172,6 +172,8 @@ def test_compare_metric_differences_are_computed_in_code(ctx: ToolContext) -> No
         "pct_change": -100.0,
     }
     assert out["provenance"]["n_event_ids"] == N_PASSES
+    # Fixture events are all at minute 0: window a covers 1 minute, b none.
+    assert r["a"]["window_minutes"] == 1 and r["a"]["per_90"]["Northland"] == 90 * N_PASSES
 
 
 def test_compare_metric_two_teams(ctx: ToolContext) -> None:
