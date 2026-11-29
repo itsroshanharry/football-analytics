@@ -279,5 +279,20 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   2. **gemini-2.5-flash:** gateway, but a different upstream (Google), so an OpenAI-side outage doesn't take out both. Chosen over gemini-3.8-flash: both were 8/8 on the screen, but 2.5 cost $0.042 vs $0.072 for 8 questions and was faster (3.5–14.8 s vs 3.7–23.5 s). It was not run on the improved 12-question system.
 - **Caveat:** "hosted" doesn't guarantee availability: DeepSeek v4.1 Flash is hosted and was rate-limited on two days.
 
+## ADR-026: Eval harness layout and scoring rules
+- **Date:** 2026-11-29 · **Phase:** 5 · **Status:** Accepted
+- **Layout:** the code is the `faa.evals` package (bank schema, generators, hand-written cases, runner, scoring, CLI), so it is typed, tested and importable. `evals/` holds only artefacts: `banks/` (committed) and `results/` (only `baseline.json` committed). This replaces PLAN.md §5's `evals/generators/` and `evals/runners/` code folders.
+- **Banks are committed** because they hold aggregate answers only (counts, xG, names), which ADR-003 §7 allows. No event IDs or coordinates.
+- **Ground truth:** simple lookups by SQL; everything else by the tested metric code through the tool registry, bypassing the agent and the LLM.
+- **Scoring heuristics** (all in `faa.evals.score`, unit-tested):
+  - numbers within display tolerance anywhere in the answer or `key_numbers`, including number words ("once", "twice", "hat-trick");
+  - comparatives: the expected team is the first of the candidates named; yes/no questions are judged by a leading "yes"/"no";
+  - names match on the full name or surname, accents ignored.
+
+  These can misjudge unusual phrasing ("France were out-pressed by Argentina" names France first). `faa eval score --show-wrong` lists every miss for inspection, and scoring can be re-run on stored answers without new LLM calls.
+- **Runner:** one model, no fallback (ADR-025); concurrency 8; appends answers as they arrive and can resume; provider errors and budget stops are not scored; final answers are re-verified against re-run tool outputs to measure the hallucinated-number rate.
+- **Spend control:** the projection comes from the model's own past answers. The run won't start above the budget, or above $1 without `--approved`.
+- **CI gate:** deferred; the owner will decide later (secret, cost per PR, trigger).
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.

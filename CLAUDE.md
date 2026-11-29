@@ -46,7 +46,7 @@ Python 3.11+, `uv`, statsbombpy, DuckDB, Polars (pandas where libraries require 
 - `uv run ruff check . && uv run ruff format .`: lint/format
 - `uv run faa ingest --competition <id> --season <id>`: ingest data
 - `uv run faa report --match <id>`: generate post-match report
-- `uv run faa eval --bank <name> [--subset N]`: run evals
+- `uv run faa eval build | run [--subset N] [--dry-run] | score <results> | baseline <results>`: eval banks, runs and scoring (see `evals/README.md`)
 
 ## Working style
 - Work phase by phase as in `docs/PLAN.md` §8. Confirm the phase's "Done when" criteria before moving on.
