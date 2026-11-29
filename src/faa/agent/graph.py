@@ -1,0 +1,334 @@
+"""The analyst agent (PLAN.md §6.5): planner -> executor -> composer -> verifier.
+
+- planner: classifies the question and drafts a plan (structured output; no numbers).
+- executor: a bounded tool-calling loop over the analyst tools (`ToolBackend`).
+- composer: writes the answer from the tool results only (structured output).
+- verifier: deterministic code. Every number must appear in a tool result. If not, the
+  composer retries with feedback; after `max_retries` the agent fails safe.
+
+Evidence (tool calls, parameters, event IDs, charts) is attached by code from the tool
+results, not written by the LLM, so it can't be invented.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from dataclasses import asdict, dataclass, field
+from importlib import resources
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from faa.agent.tool_backend import ToolBackend, ToolResult
+from faa.agent.verifier import VerifierReport, verify
+from faa.llm.base import LLMClient
+from faa.llm.types import LLMResponse, Message, TextPart, ToolCall
+from faa.llm.types import ToolResult as LLMToolResult
+
+CATEGORIES = [
+    "lookup",
+    "metric",
+    "comparative",
+    "multi_step",
+    "chart",
+    "false_premise",
+    "out_of_scope",
+    "ambiguous",
+]
+PLAN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "category": {"type": "string", "enum": CATEGORIES},
+        "plan": {"type": "array", "items": {"type": "string"}},
+        "clarifying_question": {"type": "string"},
+        "reason": {"type": "string"},
+    },
+    "required": ["category", "plan", "clarifying_question", "reason"],
+    "additionalProperties": False,
+}
+STATUSES = ["answered", "premise_corrected", "refused", "needs_clarification"]
+ANSWER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "status": {"type": "string", "enum": STATUSES},
+        "answer": {"type": "string"},
+        "key_numbers": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"label": {"type": "string"}, "value": {"type": "string"}},
+                "required": ["label", "value"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["status", "answer", "key_numbers"],
+    "additionalProperties": False,
+}
+NO_TOOLS = ("out_of_scope", "ambiguous")
+TOOL_RESULT_CHARS = 6000  # per tool result shown to the LLM
+FAIL_SAFE = (
+    "I couldn't verify every number in my draft answer against the tool results, so I'm not "
+    "giving it. Try asking for one specific metric, team or time window."
+)
+
+
+def load_prompt(name: str) -> str:
+    return (resources.files("faa.agent") / "prompts" / f"{name}.md").read_text(encoding="utf-8")
+
+
+def for_llm(r: ToolResult) -> str:
+    """Tool result as the LLM sees it: errors verbatim; data without the long event-ID
+    lists (the code keeps them for evidence), capped in size."""
+    if not r.ok:
+        return f"ERROR: {r.error}"
+    data = json.loads(json.dumps(r.data))
+    prov = data.get("provenance", {})
+    prov.pop("event_ids", None)
+    text = json.dumps(data, ensure_ascii=False)
+    if len(text) > TOOL_RESULT_CHARS:
+        text = (
+            text[:TOOL_RESULT_CHARS] + ' ... [truncated: ask a narrower question or use filters]"'
+        )
+    return text
+
+
+def _json(r: LLMResponse) -> dict[str, Any] | None:
+    try:
+        obj = json.loads(r.text)
+    except ValueError:
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+class State(TypedDict, total=False):
+    question: str
+    plan: dict[str, Any]
+    tool_results: list[ToolResult]
+    draft: dict[str, Any]
+    reports: list[VerifierReport]
+    attempts: int
+    final: dict[str, Any]
+
+
+@dataclass
+class AgentAnswer:
+    question: str
+    status: str  # answered | premise_corrected | refused | needs_clarification | unverified
+    answer: str
+    key_numbers: list[dict[str, str]]
+    category: str
+    plan: list[str]
+    evidence: list[dict[str, Any]]  # one entry per successful tool call
+    charts: list[str]
+    verified: bool
+    verifier_attempts: int
+    unsupported_numbers: list[str]
+    llm_calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float | None
+    latency_s: float
+    tool_errors: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class Agent:
+    def __init__(
+        self,
+        llm: LLMClient,
+        tools: ToolBackend,
+        *,
+        max_tool_rounds: int = 6,
+        max_retries: int = 2,
+        recorder: Any = None,  # faa.llm.metered.JsonlRecorder for run traces
+    ) -> None:
+        self.llm, self.tools = llm, tools
+        self.max_tool_rounds, self.max_retries = max_tool_rounds, max_retries
+        self.recorder = recorder
+        self.prompts = {n: load_prompt(n) for n in ("planner", "executor", "composer")}
+        self._responses: list[LLMResponse] = []
+        self.graph = self._build()
+
+    # --- LLM helper -------------------------------------------------------------------
+
+    async def _llm(self, messages: list[Message], **kwargs: Any) -> LLMResponse:
+        r = await self.llm.acomplete(messages, **kwargs)
+        self._responses.append(r)
+        return r
+
+    # --- nodes ------------------------------------------------------------------------
+
+    async def plan(self, s: State) -> State:
+        r = await self._llm(
+            [Message("user", s["question"])],
+            system=self.prompts["planner"],
+            json_schema=PLAN_SCHEMA,
+            max_tokens=2048,
+        )
+        plan = _json(r) or {
+            "category": "lookup",
+            "plan": [],
+            "clarifying_question": "",
+            "reason": "unparsed",
+        }
+        return {"plan": plan, "tool_results": [], "reports": [], "attempts": 0}
+
+    async def execute(self, s: State) -> State:
+        plan = s["plan"]
+        brief = "\n".join(f"- {step}" for step in plan.get("plan", []))
+        messages = [
+            Message(
+                "user", f"Question: {s['question']}\nCategory: {plan['category']}\nPlan:\n{brief}"
+            )
+        ]
+        results: list[ToolResult] = []
+        specs = self.tools.specs()
+        for _ in range(self.max_tool_rounds):
+            r = await self._llm(
+                messages, system=self.prompts["executor"], tools=specs, max_tokens=4096
+            )
+            messages.append(r.to_message())
+            if not r.tool_calls:
+                break
+            outcomes = await asyncio.gather(*(self._run_tool(tc) for tc in r.tool_calls))
+            results += outcomes
+            messages.append(
+                Message(
+                    "user",
+                    [
+                        LLMToolResult(tc.id, for_llm(o), not o.ok)
+                        for tc, o in zip(r.tool_calls, outcomes, strict=True)
+                    ],
+                )
+            )
+        return {"tool_results": results}
+
+    async def _run_tool(self, tc: ToolCall) -> ToolResult:
+        if tc.parse_error:
+            return ToolResult(tc.name, {}, None, f"Invalid JSON arguments: {tc.parse_error}")
+        return await self.tools.call(tc.name, tc.arguments)
+
+    async def compose(self, s: State) -> State:
+        results = s.get("tool_results", [])
+        shown = "\n\n".join(
+            f"[{i}] {r.name}({json.dumps(r.arguments, ensure_ascii=False)})\n{for_llm(r)}"
+            for i, r in enumerate(results, 1)
+        )
+        plan = s["plan"]
+        parts = [f"Question: {s['question']}", f"Category: {plan['category']}"]
+        if plan["category"] == "ambiguous" and plan.get("clarifying_question"):
+            parts.append(f"Suggested clarifying question: {plan['clarifying_question']}")
+        if plan["category"] == "out_of_scope":
+            parts.append(f"Planner's reason it is out of scope: {plan.get('reason', '')}")
+        parts.append(f"Tool results:\n{shown or '(none)'}")
+        if s.get("reports") and not s["reports"][-1].ok:
+            parts.append(f"Your previous draft was rejected. {s['reports'][-1].feedback()}")
+        r = await self._llm(
+            [Message("user", [TextPart("\n\n".join(parts))])],
+            system=self.prompts["composer"],
+            json_schema=ANSWER_SCHEMA,
+            max_tokens=4096,
+        )
+        draft = _json(r) or {"status": "answered", "answer": r.text or "", "key_numbers": []}
+        return {"draft": draft, "attempts": s.get("attempts", 0) + 1}
+
+    async def check(self, s: State) -> State:
+        d = s["draft"]
+        texts = [str(d.get("answer", ""))] + [
+            str(k.get("value", "")) for k in d.get("key_numbers", [])
+        ]
+        outputs = [r.data for r in s.get("tool_results", []) if r.ok]
+        report = verify(texts, outputs, question=s["question"])
+        state: State = {"reports": [*s.get("reports", []), report]}
+        if report.ok:
+            state["final"] = d
+        elif s["attempts"] > self.max_retries:
+            state["final"] = {"status": "unverified", "answer": FAIL_SAFE, "key_numbers": []}
+        return state
+
+    # --- graph ------------------------------------------------------------------------
+
+    def _build(self) -> Any:
+        # LangGraph's add_node overloads don't accept bound async methods; type loosely.
+        g: Any = StateGraph(State)
+        g.add_node("plan", self.plan)
+        g.add_node("execute", self.execute)
+        g.add_node("compose", self.compose)
+        g.add_node("verify", self.check)
+        g.add_edge(START, "plan")
+        g.add_conditional_edges(
+            "plan", lambda s: "compose" if s["plan"]["category"] in NO_TOOLS else "execute"
+        )
+        g.add_edge("execute", "compose")
+        g.add_edge("compose", "verify")
+        g.add_conditional_edges("verify", lambda s: END if "final" in s else "compose")
+        return g.compile()
+
+    # --- entry point ------------------------------------------------------------------
+
+    async def ask(self, question: str) -> AgentAnswer:
+        started = time.perf_counter()
+        self._responses = []
+        s: State = await self.graph.ainvoke({"question": question})
+        final, plan = s["final"], s["plan"]
+        results = s.get("tool_results", [])
+        reports = s.get("reports", [])
+        costs = [r.cost_usd for r in self._responses]
+        answer = AgentAnswer(
+            question=question,
+            status=str(final.get("status", "answered")),
+            answer=str(final.get("answer", "")),
+            key_numbers=list(final.get("key_numbers", [])),
+            category=str(plan.get("category")),
+            plan=list(plan.get("plan", [])),
+            evidence=[
+                {
+                    "tool": r.name,
+                    "arguments": r.arguments,
+                    "event_ids": r.event_ids,
+                    "n_event_ids": (r.data or {}).get("provenance", {}).get("n_event_ids", 0),
+                }
+                for r in results
+                if r.ok
+            ],
+            charts=[r.image_ref for r in results if r.image_ref],
+            verified=bool(reports and reports[-1].ok),
+            verifier_attempts=len(reports),
+            unsupported_numbers=[n for rep in reports for n in rep.unsupported],
+            llm_calls=len(self._responses),
+            input_tokens=sum(
+                r.usage.input_tokens + r.usage.cache_read_input_tokens for r in self._responses
+            ),
+            output_tokens=sum(r.usage.output_tokens for r in self._responses),
+            cost_usd=None
+            if any(c is None for c in costs)
+            else round(sum(c or 0 for c in costs), 6),
+            latency_s=round(time.perf_counter() - started, 2),
+            tool_errors=[f"{r.name}: {r.error}" for r in results if not r.ok],
+        )
+        if self.recorder is not None:
+            self.recorder.write(
+                {
+                    "event": "agent_run",
+                    "model": f"{self.llm.provider}:{self.llm.model}",
+                    **answer.as_dict(),
+                    "tool_calls": [
+                        {
+                            "tool": r.name,
+                            "arguments": r.arguments,
+                            "ok": r.ok,
+                            "error": r.error,
+                            "latency_s": round(r.latency_s, 3),
+                        }
+                        for r in results
+                    ],
+                    "verifier": [asdict(rep) for rep in reports],
+                    "draft": s.get("draft"),
+                }
+            )
+        return answer
