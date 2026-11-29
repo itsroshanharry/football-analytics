@@ -206,5 +206,12 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   - Integration tests cover every tool.
   - Running the official Inspector CLI via `npx` was blocked by this session's permissions; the command is in TOOLS.md for the owner.
 
+## ADR-020: How the agent reaches the tools
+- **Date:** 2026-11-29 · **Phase:** 4 · **Status:** Accepted (owner's choice)
+- **Decision:** the agent calls tools through one small interface (`ToolBackend`) with two interchangeable implementations:
+  - **App:** an **MCP client**. It launches `faa tools serve` and talks to it over stdio, the same way Claude Desktop does. The tools run in their own process and could later move to another machine or serve other agents.
+  - **Tests and eval runs:** **in-process** calls into `faa.tools.registry.call_tool`. These are faster, with no subprocess, and make the 300+ question eval runs cheaper to orchestrate.
+- **Why both are safe:** both backends use the same registry, so validation, name resolution, provenance and size caps are identical. An integration test runs the agent through the MCP backend too.
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
