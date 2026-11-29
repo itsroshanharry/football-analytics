@@ -13,10 +13,13 @@ from typing import Any
 import duckdb
 import polars as pl
 
+# Our model's xG on shots, and the player's common name ("Lionel Messi" rather than
+# StatsBomb's full "Lionel Andrés Messi Cuccittini") for chart labels.
 EVENTS_WITH_XG = """
-    SELECT e.*, s.xg
+    SELECT e.*, s.xg, l.nickname AS player_nickname
     FROM events e
     LEFT JOIN shots_enriched s ON s.shot_id = e.id
+    LEFT JOIN lineups l ON l.match_id = e.match_id AND l.player_id = e.player_id
     {where}
     ORDER BY e.match_id, e.index
 """
