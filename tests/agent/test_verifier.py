@@ -57,3 +57,58 @@ def test_ids_and_booleans_are_not_numbers() -> None:
 def test_ordinals_are_checked() -> None:
     assert verify(["He scored in the 23rd minute."], TOOLS).ok  # 22 + 1
     assert not verify(["He scored in the 25th minute."], TOOLS).ok
+
+
+PPDA = {
+    "result": {
+        "metric": "ppda",
+        "values": {"Argentina": 9.77, "France": 11.73},
+        "details": {"counts": {"Argentina": {"opponent_passes": 420, "defensive_actions": 43}}},
+        "leader": {"highest": "France", "lowest": "Argentina", "most_intense_press": "Argentina"},
+    }
+}
+XT = {
+    "result": {
+        "values": {"Gonzalo Montiel": 0.1203, "Lionel Messi": 0.0951},
+        "details": {"top_moves": [{"player": "Lionel Messi", "location_x": 120.0, "xt": 0.05}]},
+    }
+}
+
+
+def test_coordinates_do_not_support_numbers() -> None:
+    # The pitch is 120 long; that is not a pass count (FINDINGS A6).
+    r = verify(["Messi added 0.1 xT from 120 progressive passes."], [XT])
+    assert r.unsupported == ["120"]
+    assert tool_numbers({"location_x": 120.0, "end_y": 40, "n": 3}) == {Decimal(3)}
+
+
+def test_numbers_must_belong_to_the_name_beside_them() -> None:
+    assert verify(["Argentina 9.77 vs France 11.73."], [PPDA]).ok
+    assert verify(["PPDA was 9.77 for Argentina and 11.73 for France."], [PPDA]).ok
+    assert verify(["France managed only 2.23 xG to Argentina's 3.11."], TOOLS).ok
+    r = verify(["Argentina 11.73, France 9.77."], [PPDA])
+    assert not r.ok and r.unsupported == []
+    assert [m.split()[0] for m in r.misattributed] == ["11.73", "9.77"]
+    assert "wrong team or player" in r.feedback()
+
+
+def test_attribution_uses_surnames_and_rows() -> None:
+    assert verify(["Montiel led with 0.12 xT; Messi had 0.10."], [XT]).ok
+    assert not verify(["Messi led with 0.12 xT."], [XT]).ok
+    assert verify(["Messi's best move was worth 0.05 xT."], [XT]).ok  # row with player field
+
+
+def test_unowned_values_and_unknown_names_pass() -> None:
+    # 30 is also in the question (no owner), so it can sit next to any name.
+    assert verify(["Argentina in the first 30 minutes."], TOOLS, question="first 30 minutes").ok
+    assert verify(["Messi scored at 23'."], TOOLS).ok  # Messi is not in these results
+    goals = {"rows": [{"minute": 79, "team": "France", "player": "Kylian Mbappé"}]}
+    # Minutes are times, not quantities owned by the nearest name (real answer, FINDINGS A11).
+    assert verify(["Mbappé scored for France against Argentina in the 80' minute."], [goals]).ok
+
+
+def test_reversed_pressing_claim_is_rejected() -> None:
+    r = verify(["France pressed more intensely (PPDA 11.73 vs 9.77)."], [PPDA])
+    assert not r.ok and r.contradictions
+    assert "Argentina pressed most intensely" in r.feedback()
+    assert verify(["Argentina pressed more intensely than France (9.77 vs 11.73)."], [PPDA]).ok
