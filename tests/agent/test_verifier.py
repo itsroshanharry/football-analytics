@@ -112,3 +112,19 @@ def test_reversed_pressing_claim_is_rejected() -> None:
     assert not r.ok and r.contradictions
     assert "Argentina pressed most intensely" in r.feedback()
     assert verify(["Argentina pressed more intensely than France (9.77 vs 11.73)."], [PPDA]).ok
+
+
+def test_false_alarms_from_the_first_eval_run() -> None:
+    """Each sentence was a correct answer the verifier rejected in eval run 1 (FINDINGS A16)."""
+    belgium = {"result": {"values": {"Belgium": 21.39, "Croatia": 19.78}}}
+    assert verify(["Belgium's PPDA against Croatia was 21.39."], [belgium]).ok  # subject
+    summary = {
+        "result": {"stage": "Round of 16", "score": {"England": 3, "Senegal": 0}},
+    }
+    assert verify(["England won the Round of 16 match 3\u20130."], [summary]).ok  # stage, scoreline
+    change = {"result": {"differences": [{"key": "Ecuador", "a": 18.13, "b": 10.18,
+                                          "b_minus_a": -7.95, "pct_change": -43.8}]}}  # fmt: skip
+    text = ["Ecuador's PPDA fell by 7.95 (43.8%) after the 60th minute."]
+    assert verify(text, [change], question="after the 60th minute").ok
+    assert not verify(["Which two teams do you mean?"], []).ok
+    assert verify(["Which two teams do you mean?"], [], number_words=False).ok

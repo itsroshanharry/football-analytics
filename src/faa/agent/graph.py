@@ -329,7 +329,12 @@ class Agent:
             str(k.get("value", "")) for k in d.get("key_numbers", [])
         ]
         outputs = [r.data for r in s.get("tool_results", []) if r.ok]
-        report = verify(texts, outputs, question=f"{s['question']} ({SCOPE_FACTS})")
+        report = verify(
+            texts,
+            outputs,
+            question=f"{s['question']} ({SCOPE_FACTS})",
+            number_words=d.get("status") != "needs_clarification",  # "which two teams?"
+        )
         state: State = {"reports": [*s.get("reports", []), report]}
         if report.ok:
             state["final"] = d

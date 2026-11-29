@@ -51,6 +51,11 @@ _OWNER_FIELDS = frozenset(
     {"team", "player", "passer", "recipient", "pass_recipient", "key", "a_key", "b_key"}
 )
 _NAME_FIELDS = _OWNER_FIELDS | {"home_team", "away_team", "highest", "lowest"}
+# String fields whose embedded numbers are facts ("Round of 16", "2022-12-18").
+_TEXT_FIELDS = frozenset({"stage", "match_date", "date", "title", "label", "kind"})
+# "3-0" (hyphen or en dash): a scoreline pairs two teams' numbers, so neither is
+# attributed alone.
+_SCORELINE = re.compile(r"\d+\s*[-\u2013]\s*\d+")
 # Dicts whose keys are teams or players.
 _KEYED_BY_NAME = frozenset({"values", "score", "stats", "lineups", "counts"})
 # Where a clause ends, for attaching a number to the nearest name.
@@ -136,7 +141,11 @@ def _facts(obj: Any, names: set[str], owners: frozenset[str], key: str | None) -
         d = Decimal(str(obj))
         if key == "minute":  # elapsed, and the match-clock minute ("23'")
             return [Fact(d, owners, True), Fact(d + 1, owners, True)]
-        return [Fact(d, owners)]
+        # A negative change also supports its size: b_minus_a -7.95 is "fell by 7.95".
+        return [Fact(d, owners)] + ([Fact(-d, owners)] if d < 0 else [])
+    if isinstance(obj, str) and key in _TEXT_FIELDS:
+        # Numbers inside names the tools return: "Round of 16", "3rd Place Final", dates.
+        return [Fact(v, frozenset()) for _, v, _ in _numbers_at(obj)]
     return []
 
 
@@ -192,11 +201,12 @@ Mention = tuple[int, int, set[str]]
 
 
 def _owner_near(pos: int, mentions: list[Mention], seg: tuple[int, int]) -> set[str] | None:
-    """Names of the nearest mention before `pos` in the segment, else the nearest after."""
+    """Names of the first mention before `pos` in the segment (the clause's subject:
+    "Belgium's PPDA against Croatia was 21.39" is Belgium's), else the nearest after."""
     inside = [m for m in mentions if seg[0] <= m[0] < seg[1]]
     before = [m for m in inside if m[1] <= pos]
     if before:
-        return before[-1][2]
+        return before[0][2]
     after = [m for m in inside if m[0] > pos]
     return after[0][2] if after else None
 
@@ -226,9 +236,15 @@ def _press_leaders(obj: Any) -> list[tuple[str, set[str]]]:
 
 
 def verify(
-    answer_texts: Iterable[str], tool_outputs: Iterable[Any], question: str = ""
+    answer_texts: Iterable[str],
+    tool_outputs: Iterable[Any],
+    question: str = "",
+    *,
+    number_words: bool = True,
 ) -> VerifierReport:
-    """Check every number in `answer_texts` against the tool outputs and the question."""
+    """Check every number in `answer_texts` against the tool outputs and the question.
+    `number_words=False` skips words like "two" (a clarifying question's "which two
+    teams?" is not a claim); digits are always checked."""
     outputs = list(tool_outputs)
     names: set[str] = set()
     for out in outputs:
@@ -249,7 +265,10 @@ def verify(
         mentions = _mentions(text, aliases)
         clauses = _segments(text, _CLAUSE)
         brackets = [(m.start(), m.end()) for m in re.finditer(r"\([^()]*\)", text)]
+        scorelines = [(m.start(), m.end()) for m in _SCORELINE.finditer(text)]
         for written, value, pos in _numbers_at(text):
+            if not number_words and not written[0].isdigit():
+                continue
             checked.append(written)
             hits = _matches(value, written, pool)
             if not hits:
@@ -257,6 +276,8 @@ def verify(
                 continue
             if any(not f.owners or f.minute for f in hits):
                 continue  # also a value with no owner (a total, the question), or a time
+            if any(a <= pos < b for a, b in scorelines):
+                continue  # part of a scoreline such as "3-0"
             seg = next(c for c in clauses if c[0] <= pos < c[1])
             paren = next((b for b in brackets if b[0] < pos < b[1]), None)
             if paren:  # "(9.77 vs 11.73)": only names inside the brackets count
