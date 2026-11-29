@@ -10,6 +10,7 @@ import sys
 import pytest
 
 from faa.config import REPO_ROOT, get_settings
+from faa.tools.registry import TOOLS
 
 pytestmark = pytest.mark.skipif(
     not (
@@ -33,7 +34,7 @@ def test_stdio_server_answers_real_questions() -> None:
 
     async def run() -> None:
         async with Client(params, read_timeout_seconds=120) as client:
-            assert len((await client.list_tools()).tools) == 7
+            assert len((await client.list_tools()).tools) == len(TOOLS)
             r = await client.call_tool("get_match_summary", {"match_id": FINAL})
             summary = r.structured_content["result"]
             assert summary["score"] == {"Argentina": 3, "France": 3}

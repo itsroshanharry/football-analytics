@@ -18,6 +18,13 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from faa.metrics import basic, passing, pressing, set_pieces, xt
+from faa.metrics.aggregate import (
+    COMPUTED_FROM,
+    TOURNAMENT_METRICS,
+    differences,
+    leader,
+    tournament_table,
+)
 from faa.metrics.core import EventFilter, MetricResult
 from faa.tools.context import MAX_GET_EVENTS, ToolContext, ToolError, ToolOutput, cap_lists
 from faa.tools.query import QuerySpec, compile_query
@@ -153,14 +160,68 @@ class WindowIn(_In):
     zone: ZoneName | None = None
 
 
-class ComputeMetricIn(WindowIn):
-    name: MetricName
+class _XTOptions(_In):
     source: Literal["model", "statsbomb"] | None = Field(None, description="xg / xg_timeline only")
     by: Literal["team", "player"] | None = Field(None, description="xt_added only")
     move_type: Literal["pass", "carry"] | None = Field(None, description="xt_added only")
     progressive_only: bool | None = Field(None, description="xt_added only")
+
+
+class _MetricOptions(_XTOptions):
     top_n: int | None = Field(None, ge=1, le=20, description="xt_added only: top moves listed")
     kind: Literal["corner", "free_kick"] | None = Field(None, description="set_pieces only")
+
+
+class ComputeMetricIn(WindowIn, _MetricOptions):
+    name: MetricName
+
+
+class SideIn(WindowIn):
+    label: str | None = Field(None, description="Short name for this side, e.g. 'after 60'")
+
+
+class CompareMetricIn(_MetricOptions):
+    name: MetricName
+    a: SideIn = Field(description="The baseline (e.g. minutes 0-60, or team A)")
+    b: SideIn = Field(description="Compared with a: differences are b - a")
+
+
+TournamentMetricName = Literal[
+    "shots",
+    "shots_on_target",
+    "goals",
+    "xg",
+    "passes",
+    "pass_completion",
+    "possession_share",
+    "ppda",
+    "pressures",
+    "counterpress_regains",
+    "high_turnovers",
+    "xt_added",
+]
+
+
+class TournamentMetricIn(_XTOptions):
+    name: TournamentMetricName
+    team: str | None = Field(None, description="Only this team's matches and values")
+    player: str | None = Field(None, description="Only this player's events, in matches played")
+    stage: (
+        Literal[
+            "Group Stage",
+            "Round of 16",
+            "Quarter-finals",
+            "Semi-finals",
+            "3rd Place Final",
+            "Final",
+        ]
+        | None
+    ) = None
+    period: int | None = Field(None, ge=1, le=4)
+    minute_from: int | None = Field(None, ge=0, le=130, description="Elapsed minute, inclusive")
+    minute_to: int | None = Field(None, ge=0, le=131, description="Elapsed minute, exclusive")
+    zone: ZoneName | None = None
+    limit: int = Field(10, ge=1, le=50, description="Ranked rows returned")
 
 
 class MakeChartIn(WindowIn):
@@ -342,35 +403,58 @@ def list_metrics(ctx: ToolContext, p: ListMetricsIn) -> ToolOutput:
     )
 
 
-def compute_metric(ctx: ToolContext, p: ComputeMetricIn) -> ToolOutput:
-    d = METRICS[p.name]
-    given = {
-        k: getattr(p, k) for k in ("source", "by", "move_type", "progressive_only", "top_n", "kind")
-    }
+OPTION_NAMES = ("source", "by", "move_type", "progressive_only", "top_n", "kind")
+
+
+def _metric_kwargs(ctx: ToolContext, name: str, p: BaseModel) -> dict[str, Any]:
+    """The metric's options from the input, rejecting ones that don't apply."""
+    d = METRICS[name]
+    given = {k: getattr(p, k, None) for k in OPTION_NAMES}
     stray = [k for k, v in given.items() if v is not None and k not in d.options]
     if stray:
         accepted = list(d.options) or "none"
         raise ToolError(
-            f"Option(s) {stray} do not apply to metric {p.name!r}; it accepts {accepted}."
+            f"Option(s) {stray} do not apply to metric {name!r}; it accepts {accepted}."
         )
-    if d.needs_team and not p.team:
-        raise ToolError(f"Metric {p.name!r} needs a team.")
-    f = _filter(ctx, p)
     kwargs = {k: v for k, v in given.items() if v is not None}
     if d.needs_grid:
         if ctx.grid is None:
             raise ToolError("xT grid not available: run `uv run faa xt fit`.")
         kwargs["grid"] = ctx.grid
-    r = d.fn(ctx.events(p.match_id), f, **kwargs)
+    return kwargs
+
+
+def _run_metric(
+    ctx: ToolContext, name: str, f: EventFilter, kwargs: dict[str, Any]
+) -> MetricResult:
+    """Run one metric on one match, memoised per (metric, filter, options)."""
+    if METRICS[name].needs_team and not f.team:
+        raise ToolError(f"Metric {name!r} needs a team.")
+    match_id = f.match_id
+    assert match_id is not None
+    options = tuple(sorted((k, v) for k, v in kwargs.items() if k != "grid"))
+    key = json.dumps([name, f.as_dict(), options], sort_keys=True, default=str)
+    return ctx.memo(key, lambda: METRICS[name].fn(ctx.events(match_id), f, **kwargs))
+
+
+def _values(ctx: ToolContext, name: str, r: MetricResult, by: str | None) -> dict[str, Any]:
+    per_player = by == "player" or name == "pass_network"
+    return dict(_common_names(dict(r.values), ctx.display_names(), keys_are_players=per_player))
+
+
+def compute_metric(ctx: ToolContext, p: ComputeMetricIn) -> ToolOutput:
+    kwargs = _metric_kwargs(ctx, p.name, p)
+    r = _run_metric(ctx, p.name, _filter(ctx, p), kwargs)
     details, truncated = cap_lists(_jsonable(r.details))
-    names = ctx.display_names()
-    per_player = p.by == "player" or p.name == "pass_network"
-    result = {
+    values = _values(ctx, p.name, r, p.by)
+    result: dict[str, Any] = {
         "metric": p.name,
-        "values": _common_names(dict(r.values), names, keys_are_players=per_player),
+        "values": values,
         "unit": r.unit,
-        "details": _common_names(details, names),
+        "details": _common_names(details, ctx.display_names()),
     }
+    if p.name in TOURNAMENT_METRICS and (lead := leader(p.name, values)):
+        result["leader"] = lead
     if truncated:
         result["truncated"] = truncated
     return ToolOutput(
@@ -378,6 +462,111 @@ def compute_metric(ctx: ToolContext, p: ComputeMetricIn) -> ToolOutput:
             "result": result,
             "provenance": ctx.provenance(
                 "compute_metric", p.model_dump(), r.event_ids, filters=r.filters
+            ),
+        }
+    )
+
+
+COMPARABLE = sorted(TOURNAMENT_METRICS | {"set_pieces"})
+
+
+def compare_metric(ctx: ToolContext, p: CompareMetricIn) -> ToolOutput:
+    """One metric for two sides (windows, teams, players or matches) and the differences,
+    computed in code so the LLM never subtracts."""
+    if p.name not in COMPARABLE:
+        raise ToolError(f"compare_metric works on single-number metrics: {COMPARABLE}.")
+    kwargs = _metric_kwargs(ctx, p.name, p)
+    sides: dict[str, dict[str, Any]] = {}
+    ids: list[str] = []
+    unit = ""
+    for key, side in (("a", p.a), ("b", p.b)):
+        r = _run_metric(ctx, p.name, _filter(ctx, side), kwargs)
+        sides[key] = {
+            "label": side.label or key,
+            "filters": _common_names(_jsonable(r.filters), ctx.display_names()),
+            "values": _values(ctx, p.name, r, p.by),
+        }
+        ids += r.event_ids
+        unit = r.unit
+    result: dict[str, Any] = {
+        "metric": p.name,
+        "unit": unit,
+        "a": sides["a"],
+        "b": sides["b"],
+        "differences": differences(sides["a"]["values"], sides["b"]["values"]),
+        "note": "b_minus_a = b - a; pct_change is relative to a.",
+    }
+    if p.name == "ppda":
+        result["reading"] = (
+            "Lower PPDA = more intense press: a negative b_minus_a means b pressed more."
+        )
+    return ToolOutput(
+        {"result": result, "provenance": ctx.provenance("compare_metric", p.model_dump(), ids)}
+    )
+
+
+AGGREGATION = {
+    "ppda": "pooled: total opponent passes / total defensive actions",
+    "pass_completion": "pooled: total completed / total attempted passes",
+    "counterpress_regains": "pooled: total regains / total open-play losses",
+    "possession_share": "mean of per-match possession shares",
+}
+
+
+def tournament_metric(ctx: ToolContext, p: TournamentMetricIn) -> ToolOutput:
+    """A metric over many matches (all of WC 2022, a stage, or one team's), ranked."""
+    kwargs = _metric_kwargs(ctx, p.name, p)
+    base = COMPUTED_FROM.get(p.name, p.name)
+    df = ctx.db.matches()
+    if p.stage:
+        df = df.filter(pl.col("stage") == p.stage)
+    team = ctx.resolve_team(p.team, None)
+    if team:
+        df = df.filter((pl.col("home_team") == team) | (pl.col("away_team") == team))
+    player = ctx.resolve_player(p.player, None)
+    played: dict[int, str] = {}
+    if player:  # only the matches the player played in, for the player's team
+        played = {
+            int(m): str(t)
+            for m, t in ctx.db.con.execute(
+                "SELECT match_id, team FROM lineups WHERE player = ? AND played", [player]
+            ).fetchall()
+        }
+    results: list[MetricResult] = []
+    ids: list[str] = []
+    match_ids: list[int] = []
+    for mid in df["match_id"].to_list():
+        if player and mid not in played:
+            continue
+        f = EventFilter(
+            mid, played.get(mid, team), player, p.period, p.minute_from, p.minute_to, p.zone
+        )
+        r = _run_metric(ctx, base, f, kwargs)
+        results.append(r)
+        ids += r.event_ids
+        match_ids.append(mid)
+    if not results:
+        raise ToolError("No match fits these filters. Check the team, player or stage.")
+    rows = tournament_table(p.name, results)
+    names = ctx.display_names()
+    for row in rows:  # one player's rows are keyed by the player, not their team
+        row["key"] = names.get(player, player) if player else names.get(row["key"], row["key"])
+    result: dict[str, Any] = {
+        "metric": p.name,
+        "unit": "%" if p.name == "pass_completion" else results[0].unit,
+        "matches_counted": len(match_ids),
+        "aggregation": AGGREGATION.get(p.name, "sum over matches; per_match = total / matches"),
+        "ranking": rows[: p.limit],
+        "rows_total": len(rows),
+        "rank_order": "rank 1 = lowest PPDA (most intense press)"
+        if p.name == "ppda"
+        else "rank 1 = highest value",
+    }
+    return ToolOutput(
+        {
+            "result": result,
+            "provenance": ctx.provenance(
+                "tournament_metric", p.model_dump(), ids, match_ids=match_ids
             ),
         }
     )
@@ -539,6 +728,22 @@ TOOLS: dict[str, Tool] = {
             "details and the event IDs used.",
             ComputeMetricIn,
             compute_metric,
+        ),
+        Tool(
+            "compare_metric",
+            "Compare one metric between two sides: two minute windows, periods, teams, players"
+            " or matches. Returns both values and the differences (b - a, % change) computed "
+            "in code. Use it for any 'how much more' or 'did it drop' question.",
+            CompareMetricIn,
+            compare_metric,
+        ),
+        Tool(
+            "tournament_metric",
+            "A metric across many WC 2022 matches (all, one stage, one team's or one player's),"
+            " ranked by team (or by player for xt_added with by='player'). Totals and per-match"
+            " averages; ratios such as PPDA are pooled from counts.",
+            TournamentMetricIn,
+            tournament_metric,
         ),
         Tool(
             "query_events",

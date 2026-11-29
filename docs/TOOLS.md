@@ -41,7 +41,9 @@ The server needs the local data: run `uv run faa ingest`, `uv run faa xg score`,
 | `list_matches` | `team`, `stage`, `date_from`, `date_to` (all optional) | Match IDs, date, stage, teams, score (shootouts excluded) |
 | `get_match_summary` | `match_id` | Score, stadium, referee, lineups (common names, starters and substitutes used), headline stats per team (shots, on target, goals, our xG, StatsBomb xG, possession, pass completion) |
 | `list_metrics` | none | The 15 metrics `compute_metric` knows, with their options |
-| `compute_metric` | `name`, `match_id`, optional `team`, `player`, `period`, `minute_from`, `minute_to`, `zone`, and metric options (`source`, `by`, `move_type`, `progressive_only`, `top_n`, `kind`) | `values` (per team or player), `unit`, `details`, and the event IDs used |
+| `compute_metric` | `name`, `match_id`, optional `team`, `player`, `period`, `minute_from`, `minute_to`, `zone`, and metric options (`source`, `by`, `move_type`, `progressive_only`, `top_n`, `kind`) | `values` (per team or player), `unit`, `details`, the event IDs used, and `leader` (`highest`, `lowest`; for PPDA also `most_intense_press`, the lowest) |
+| `compare_metric` | `name`, metric options, and two sides `a` and `b`, each a window (`match_id`, `team`, `player`, `period`, minutes, `zone`, optional `label`) | Both sides' values and `differences`: per key `a`, `b`, `b_minus_a`, `pct_change` (relative to `a`), **computed in code**. Two single-team sides (Argentina vs France) are compared directly. |
+| `tournament_metric` | `name` (12 single-number metrics), optional `team`, `player`, `stage`, `period`, minutes, `zone`, `by` (xT per player), `limit` | A ranking across the matches that fit: `value`, `matches`, `per_match` (summed metrics) and `rank`. PPDA, pass completion and counter-press regains are **pooled from counts**, not averaged; possession is the mean of match shares. `match_ids` in provenance. |
 | `query_events` | A structured `QuerySpec`: `match_id`, `event_types`, `team`, `player`, `period`, minute range, `zone`, `outcome`, `completed`, `under_pressure`, `columns`, `order_by` (`time` / `xg_desc`), `limit` (≤ 200), `offset` | Matching rows (with IDs), `total_matching`, `next_offset` for paging |
 | `make_chart` | `chart` (`shot_map`, `xg_timeline`, `pass_network`, `pressure_heatmap`, `xt_pass_map`, `set_piece_map`) plus the window filters | `image_ref` (PNG under `data/charts/`), title, **the exact data drawn**; over MCP the PNG also comes back as image content |
 | `get_events` | `event_ids` (≤ 50) **or** `handle` + `offset` | Full StatsBomb events (evidence for a claim); `missing` IDs; `next_offset` when paging a handle |
@@ -66,6 +68,8 @@ Metric definitions: [METRICS.md](METRICS.md).
   - **Output** always uses common names.
 - **Actionable errors:** a bad call returns MCP `isError` with a message that says what was wrong and what is valid, such as a misspelt team, an option that doesn't apply to the metric, a missing team for a pass network, or an unknown match ID.
 - **Minutes** are elapsed minutes, and `minute_to` is exclusive (0–30 = the first 30 minutes).
+- **Arithmetic lives in tools, never in the LLM** (rule 1). Differences come from `compare_metric`, cross-match totals and rankings from `tournament_metric`, both built on the tested pure functions in `faa.metrics.aggregate`.
+- **Memoised metric results:** each (metric, filter, options) result is cached in the tool context (2,048 entries), so a repeated tournament call is instant. A full 64-match ranking takes about 5 s cold, including process start.
 
 ## Tests
 

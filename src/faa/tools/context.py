@@ -12,6 +12,7 @@ import difflib
 import hashlib
 import json
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -19,12 +20,14 @@ from typing import Any
 import polars as pl
 
 from faa.db import AnalystDB
+from faa.metrics.core import MetricResult
 from faa.models.xt.fit import XTGrid
 
 MAX_EVENT_IDS = 100  # event IDs inlined in one response
 MAX_LIST_ITEMS = 100  # any list inside a result
 MAX_GET_EVENTS = 50  # events returned by one get_events call
 EVENTS_CACHE_MATCHES = 8  # match event frames kept in memory
+MEMO_RESULTS = 2048  # metric results kept (small; lets tournament calls repeat fast)
 
 
 class ToolError(Exception):
@@ -46,6 +49,7 @@ class ToolContext:
     handles: dict[str, list[str]] = field(default_factory=dict)
     _events: OrderedDict[int, pl.DataFrame] = field(default_factory=OrderedDict)
     _display: dict[str, str] | None = None
+    _memo: OrderedDict[str, MetricResult] = field(default_factory=OrderedDict)
 
     @classmethod
     def from_settings(cls) -> ToolContext:
@@ -78,6 +82,16 @@ class ToolContext:
                 self._events.popitem(last=False)
         self._events.move_to_end(match_id)
         return self._events[match_id]
+
+    def memo(self, key: str, compute: Callable[[], MetricResult]) -> MetricResult:
+        """A metric result cached by key (metric, filter, options). The data is read-only,
+        so results never go stale."""
+        if key not in self._memo:
+            self._memo[key] = compute()
+            while len(self._memo) > MEMO_RESULTS:
+                self._memo.popitem(last=False)
+        self._memo.move_to_end(key)
+        return self._memo[key]
 
     # --- names ----------------------------------------------------------------------
 

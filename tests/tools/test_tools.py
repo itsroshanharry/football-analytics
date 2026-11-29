@@ -145,3 +145,75 @@ def test_get_events_by_id(ctx: ToolContext) -> None:
 def test_list_matches_empty_result_explains(ctx: ToolContext) -> None:
     r = _call(ctx, "list_matches", team="Northland", stage="Final")["result"]
     assert r["count"] == 0 and "retry with only the team" in r["note"]
+
+
+def test_compute_metric_names_the_leader(ctx: ToolContext) -> None:
+    r = _call(ctx, "compute_metric", name="shots", match_id=1001)["result"]
+    assert r["leader"] == {"highest": "Northland", "lowest": "Southland"}
+
+
+def test_compare_metric_differences_are_computed_in_code(ctx: ToolContext) -> None:
+    out = _call(
+        ctx,
+        "compare_metric",
+        name="passes",
+        a={"match_id": 1001, "minute_from": 0, "minute_to": 1, "label": "first minute"},
+        b={"match_id": 1001, "minute_from": 1, "minute_to": 90},
+    )
+    r = out["result"]
+    assert r["a"]["label"] == "first minute" and r["b"]["label"] == "b"
+    assert r["a"]["values"] == {"Northland": N_PASSES, "Southland": 0}
+    north = next(d for d in r["differences"] if d["key"] == "Northland")
+    assert north == {
+        "key": "Northland",
+        "a": N_PASSES,
+        "b": 0,
+        "b_minus_a": -N_PASSES,
+        "pct_change": -100.0,
+    }
+    assert out["provenance"]["n_event_ids"] == N_PASSES
+
+
+def test_compare_metric_two_teams(ctx: ToolContext) -> None:
+    r = _call(
+        ctx,
+        "compare_metric",
+        name="shots",
+        a={"match_id": 1001, "team": "Northland"},
+        b={"match_id": 1001, "team": "Southland"},
+    )["result"]
+    assert r["differences"] == [
+        {"a_key": "Northland", "b_key": "Southland", "a": 1, "b": 0, "b_minus_a": -1,
+         "pct_change": -100.0}
+    ]  # fmt: skip
+
+
+def test_compare_metric_rejects_non_scalar_metrics(ctx: ToolContext) -> None:
+    with pytest.raises(ToolError, match="single-number"):
+        call_tool(
+            ctx,
+            "compare_metric",
+            {"name": "pass_network", "a": {"match_id": 1001}, "b": {"match_id": 1002}},
+        )
+
+
+def test_tournament_metric_sums_and_ranks(ctx: ToolContext) -> None:
+    out = _call(ctx, "tournament_metric", name="shots")
+    r = out["result"]
+    assert r["matches_counted"] == 2
+    assert r["ranking"] == [
+        {"key": "Northland", "matches": 2, "value": 2, "per_match": 1.0, "rank": 1},
+        {"key": "Southland", "matches": 2, "value": 0, "per_match": 0.0, "rank": 2},
+    ]
+    assert out["provenance"]["match_ids"] == [1001, 1002]
+
+
+def test_tournament_metric_filters(ctx: ToolContext) -> None:
+    r = _call(ctx, "tournament_metric", name="xg", team="southland")["result"]
+    assert [row["key"] for row in r["ranking"]] == ["Southland"]
+    r = _call(ctx, "tournament_metric", name="pass_completion")["result"]
+    assert r["unit"] == "%" and "pooled" in r["aggregation"]
+    r = _call(ctx, "tournament_metric", name="shots", player="Player 10")["result"]
+    assert r["ranking"][0]["key"] == "Player 10" and r["ranking"][0]["value"] == 2
+    with pytest.raises(ToolError, match="No match"):
+        call_tool(ctx, "tournament_metric", {"name": "shots", "stage": "Final"})
