@@ -19,6 +19,9 @@ Data: StatsBomb.
 | D7 | **An upstream file is corrupt:** `three-sixty/3845506.json` (Women's Euro 2022) contains NUL bytes partway through and never parses. Every download is byte-identical. | Failed at the same byte (2,637,824) on repeated downloads | dataset.py, DATA_DICTIONARY.md |
 | D8 | A dropped connection can return HTTP 200 with a truncated body. A download only counts once it parses. | First pool build stopped at 76/79 | `ingest/source.py` |
 | D9 | **The open data is broad but uneven.** 79 competition-seasons, but many are a single match: 18 Champions League finals, and the 1958–1990 World Cups at 1–6 matches each. Some La Liga seasons cover Barcelona's matches only. The four full 2015/16 leagues (PL, La Liga, Serie A, Ligue 1) give 38,772 of the 65,125 men's shots. Pre-2000 data is 35 matches and 1,204 shots (~2%). | Pool statistics | MODEL_CARD.md |
+| D11 | **StatsBomb possessions absorb quick win-backs.** A new possession starts only once the other team establishes control, so a ball lost and regained within seconds usually stays one possession. Possession-based counter-press or turnover counts badly undercount. | Possession-based counter-press regains: 1/33 and 1/45 in the final; event-based: 51/159 and 41/168 (24–34% across 3 matches) |
+| D12 | StatsBomb `player` is the full legal name ("Lionel Andrés Messi Cuccittini", "Kylian Mbappé Lottin"). The common name is in `lineups.nickname` (null when it equals the full name). | First chart labels read "Cuccittini" and "Lottin" |
+| D13 | StatsBomb `minute` is elapsed minutes (a goal at 22:15 has minute 22). Official reports use the match clock (23'). | WC 2022 final goal minutes: data 22/35/79/80/107/117, official 23/36/80/81/108/118 |
 | D10 | WC 2022 scale: 234,637 events, 1,494 shots (41 in shootouts), 3.08M player positions in 360 frames. Full ingest takes 76 s (51 s from cache). | `uv run faa ingest` | DATA_DICTIONARY.md |
 
 ## 2. xG model (Phase 1, 2026-11-28)
@@ -37,6 +40,8 @@ Test set: all 1,453 WC 2022 shots (169 goals), never used for training or tuning
 | X7 | No overfitting, and the model generalises to the tournament. | Validation log loss (other competitions) 0.2642 ≈ test 0.2641 |
 | X8 | **All models are well calibrated.** StatsBomb's xG under-predicts on WC 2022 in the 0.1–0.25 range. Both models' totals are below the 169 goals: ours 161.9, StatsBomb's 155.9. | Calibration plot; ECE 0.013 (ours), 0.017 (StatsBomb) |
 | X9 | Training is deterministic and cheap: 7 models plus 10 controls in about 60 s on CPU. | Retrain reproduced identical metrics |
+| X11 | **xT must exclude set pieces.** Valuing every move made a Griezmann corner kick the final's top threat move (+0.150), because delivering a set piece into the box looks like a huge jump. Like the original xT, fitting and valuation are open play only. | Final, before and after the fix |
+| X12 | The open-play xT grid peaks at 0.254 (central six-yard area) and is about 0.002 in a team's own half. 250 matches give 416k moves; value iteration converges in 81 iterations. | `faa xt fit` summary |
 | X10 | Differences under about 0.007 log loss are within noise on a 1,453-shot test set. Claims must use the bootstrap, not point estimates. | Bootstrap CI widths |
 
 **Interview-safe wording:** "Trained and calibrated an XGBoost xG model on about 65k shots from other competitions. It performs on par with StatsBomb's commercial xG on the held-out 2022 World Cup (log loss 0.264 vs 0.272; the bootstrap CI includes zero). Ablations showed that keeper and defender positions drive the gain. Size-matched controls showed no era effect from older seasons."
@@ -65,6 +70,8 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 | P3 | On Windows, `uv add` fails while a `faa` command is running, because `faa.exe` is locked. | Install packages before or after long jobs |
 | P4 | Windows CLIs can crash printing symbols. | Set `PYTHONUTF8=1` |
 | P5 | Real StatsBomb files must never be committed, including as test fixtures. | Tests use invented fixtures (`tests/fixtures.py`) |
+| P7 | A scripted find-and-replace that matches nothing fails silently, for example after the formatter has re-wrapped the line. The shot-map legend fix "applied" but changed nothing. | Edit scripts must require exactly one match; check the result (re-render the chart) |
+| P8 | Hand-computed fixture expectations can be wrong too. PPDA was first expected as 1.0, but the fixture's throw-in pass also counts, giving 1.5. | When a hand-computed test fails, re-derive by hand before touching the code |
 | P6 | Pre-commit hooks can fix files during a failed commit, and the fix then rides along with the next commit. | Re-stage and check `git show --stat` before pushing |
 
 ---

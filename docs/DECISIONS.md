@@ -162,5 +162,34 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   - The ablations and the calibration plot are saved.
 - **Resume line (PLAN.md §11):** "trained and calibrated an xG model (XGBoost) benchmarked against StatsBomb's xG on held-out matches, on par with it." Don't claim "outperforming": the interval includes zero.
 
+## ADR-015: Metric conventions
+- **Date:** 2026-11-29 · **Phase:** 2 · **Status:** Accepted
+- **Signature:** every metric is a pure `(events, EventFilter) -> MetricResult`. `MetricResult` carries values, unit, filters, event IDs and details, which gives provenance by construction. `AnalystDB` (`src/faa/db.py`) is the only I/O.
+- **Minutes:** filters use StatsBomb's elapsed `minute` ([from, to)), and chart labels use the match clock (elapsed + 1). So "first 30 minutes" = `minute_to=30`, and Messi's 22:xx penalty is labelled 23'.
+- **Possession %:** pass share (a team's passes ÷ all passes), as FBref does. It's simple, transparent and available in every window.
+- **Every team present:** each team in the match appears in `values`, with 0 when it has no events. Rates with a zero denominator are `None`, never 0.
+
+## ADR-016: Event-based counter-press and high turnovers
+- **Date:** 2026-11-29 · **Phase:** 2 · **Status:** Accepted
+- **Context:** the first, possession-based versions gave 1 in 33–45 counter-press regains and 2 high turnovers per team in a match. StatsBomb only starts a new possession once the other team establishes control, so quick win-backs stay inside one possession (FINDINGS D11).
+- **Decision:**
+  - **Counter-press:** a loss is an incomplete pass, miscontrol, dispossession or failed dribble. It's regained if the team is back on the ball within 5 s in the same period. That gives 24–34% on real matches, in line with typical published counter-press rates.
+  - **High turnovers:** ball-winning actions (successful recoveries, won interceptions, won tackles) at x ≥ 80.
+- **PPDA:** follows Trainor (tackles, interceptions, fouls and failed challenges in the pressing team's attacking 60%; opponent passes in their defensive 60%).
+
+## ADR-017: xT fitted on international tournaments, open play only
+- **Date:** 2026-11-29 · **Phase:** 2 · **Status:** Accepted
+- **Decision:** the 16 × 12 xT grid is fitted on 250 men's international tournament matches (WC 2018, Euro 2020/2024, Copa América 2024, AFCON 2023). These are the closest in style to WC 2022, which stays held out like the xG test set. **Open play only:** set-piece passes and non-open-play shots are excluded from fitting, and set-piece passes are not valued.
+- **Why:**
+  - The xG pool stored only shots, so xT needed its own move data. About 250 matches give 416k moves, plenty for 192 cells, at roughly a 1.5-minute download.
+  - Including set pieces made a corner kick the WC 2022 final's top "threat" move.
+- **Alternatives:** fitting on the full 2015/16 leagues (about 1,500 matches, a 6 GB download) for more data. That's worth revisiting only if the grid looks noisy.
+
+## ADR-018: Chart style
+- **Date:** 2026-11-29 · **Phase:** 2 · **Status:** Accepted
+- **Colours:** the dataviz reference palette, validated with its script (team slots blue/orange; at most 3 routine colours on scatter-like maps, the rest grey "Other"). Outcome is never shown by colour alone: goals are filled, misses hollow.
+- **Labels:** direct labels or legends, with lineup nicknames for names.
+- **Data alongside the image:** every chart returns its exact data, which the verifier, evals and the Phase 6 UI will use. Phase 6 redraws charts interactively from that data. The PNGs are for reports.
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
