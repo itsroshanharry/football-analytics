@@ -26,6 +26,7 @@ dependencies = [
     "mplsoccer>=1.4",
     "networkx>=3.3",
     "mcp>=1.2",
+    "langgraph>=0.2",
 ]
 
 [project.scripts]
