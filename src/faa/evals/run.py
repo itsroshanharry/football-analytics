@@ -161,10 +161,19 @@ def load_answers(path: Path) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]
 
 
 def score_run(questions: Sequence[Question], path: Path) -> tuple[dict[str, Any], list[Scored]]:
+    """Score a results file with the code scorer, then apply any cached judge verdicts
+    (no LLM calls here)."""
+    from faa.evals.judge import apply_verdicts, cached_verdicts
+
     header, answers = load_answers(path)
     scored = [
         score_one(q, answers[q.id]["answer"], answers[q.id].get("unsupported_final", 0))
         for q in questions
         if q.id in answers
     ]
+    apply_verdicts(scored, cached_verdicts(judge_cache(path), answers))
     return header, scored
+
+
+def judge_cache(results: Path) -> Path:
+    return results.with_suffix(".judge.jsonl")

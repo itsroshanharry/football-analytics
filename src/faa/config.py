@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     llm_planner_model: str | None = Field(default=None, alias="FAA_LLM_PLANNER_MODEL")
     llm_composer_model: str | None = Field(default=None, alias="FAA_LLM_COMPOSER_MODEL")
     llm_eval_model: str = Field(default="prime:openai/gpt-6-luna", alias="FAA_LLM_EVAL_MODEL")
+    # LLM judge for disputed eval misses and optional quality grades (ADR-027).
+    llm_judge_model: str = Field(
+        default="prime:anthropic/claude-sonnet-5.5", alias="FAA_LLM_JUDGE_MODEL"
+    )
     # The app falls back along this chain (comma-separated specs) when a provider fails
     # (ADR-025). Probes and evals never fall back: they measure one model.
     llm_fallback_models: str = Field(

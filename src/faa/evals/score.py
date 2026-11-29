@@ -89,6 +89,8 @@ class Scored:
     cost_usd: float | None = None
     llm_calls: int = 0
     tokens: int = 0
+    judged: bool = False  # a disputed miss the LLM judge overturned (faa.evals.judge)
+    quality: int | None = None  # judge's 1-5 quality grade, if requested
 
 
 NOT_ANSWERS = ("provider_error", "budget_exhausted", "crash")
@@ -205,6 +207,10 @@ def summarize(items: Sequence[Scored]) -> dict[str, Any]:
         "cost_total_usd": round(sum(costs), 4),
         "cost_per_question_usd": round(statistics.mean(costs), 5) if costs else None,
         "tokens_per_question": round(statistics.mean(i.tokens for i in s)) if s else None,
+        "judge_overturned": sum(i.judged for i in s),
+        "quality_mean": round(statistics.mean(qs), 2)
+        if (qs := [i.quality for i in s if i.quality])
+        else None,
         "by_category": {
             c: {"n": len(v), "accuracy": _rate(i.correct for i in v)} for c, v in by_cat.items()
         },

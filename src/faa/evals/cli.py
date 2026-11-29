@@ -73,6 +73,73 @@ def projected_cost(model: str) -> tuple[float | None, int]:
     return (statistics.mean(costs) if costs else None), len(costs)
 
 
+def judge_call_cost(spec: str) -> tuple[float | None, int]:
+    """Mean measured cost per call for `spec`, from its own past judge calls and probes."""
+    from faa.config import get_settings
+    from faa.evals.bank import RESULTS_DIR
+
+    costs: list[float] = []
+    paths = [
+        *RESULTS_DIR.glob("*.judge-calls.jsonl"),
+        *get_settings().logs_dir.glob("probes/*.jsonl"),
+    ]
+    for path in paths:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            r = json.loads(line)
+            if r.get("event") == "llm_call" and r.get("spec") == spec and r.get("cost_usd"):
+                costs.append(float(r["cost_usd"]))
+    return (statistics.mean(costs) if costs else None), len(costs)
+
+
+def run_judge(
+    results: Path, questions: list[Any], *, spec: str, budget_usd: float, quality: bool
+) -> list[str]:
+    """Judge the disputed misses (and, with `quality`, every answered question) that the
+    cache doesn't already cover. Returns the ids the judge overturned."""
+    from faa.config import get_settings
+    from faa.evals.judge import cached_verdicts, disputed
+    from faa.evals.run import judge_cache, load_answers, score_run
+    from faa.llm import get_llm_client
+    from faa.llm.metered import CostMeter, JsonlRecorder, MeteredClient
+
+    _, answers = load_answers(results)
+    _, scored = score_run(questions, results)
+    cached = cached_verdicts(judge_cache(results), answers)
+    qs = {q.id: q for q in questions}
+    want = [
+        i for i in scored
+        if (disputed(i) or (quality and i.scored and i.status == "answered"))
+        and not (i.id in cached and (cached[i.id].get("quality") or not quality))
+    ]  # fmt: skip
+    if not want:
+        typer.echo("Judge: nothing new to judge.")
+        return []
+    per_call, _ = judge_call_cost(spec)
+    est = f"~${per_call * len(want):.3f}" if per_call else "unknown (no usage yet)"
+    typer.echo(f"Judge {spec}: {len(want)} answers, projected {est}; budget ${budget_usd:.2f}")
+    if per_call and per_call * len(want) > budget_usd:
+        typer.echo("Judge projection exceeds its budget; skipping (raise --judge-budget-usd).")
+        return []
+    s = get_settings()
+    llm = MeteredClient(
+        get_llm_client(spec, settings=s),
+        CostMeter(budget_usd),
+        JsonlRecorder(results.with_suffix(".judge-calls.jsonl")),
+        4,
+    )
+    jobs = [(qs[i.id], answers[i.id]["answer"], quality) for i in want]
+    asyncio.run(_judge(jobs, llm, judge_cache(results)))
+    typer.echo(f"Judge spent ${llm.meter.spent_usd:.4f}")
+    _, rescored = score_run(questions, results)
+    return [i.id for i in rescored if i.judged]
+
+
+async def _judge(jobs: list[Any], llm: Any, cache: Path) -> None:
+    from faa.evals.judge import judge_items
+
+    await judge_items(jobs, llm, cache)
+
+
 def _write_summary(path: Path, header: dict[str, Any], summary: dict[str, Any]) -> Path:
     out = path.with_suffix(".summary.json")
     out.write_text(
@@ -88,7 +155,7 @@ def _print_summary(summary: dict[str, Any]) -> None:
         "refusal_accuracy", "premise_correction_rate", "clarification_rate", "chart_correctness",
         "tool_call_accuracy", "evidence_coverage", "unverified_fail_safe", "truncated_calls",
         "latency_p50_s", "latency_p95_s", "latency_p95_non_chart_s", "cost_total_usd",
-        "cost_per_question_usd", "not_scored",
+        "cost_per_question_usd", "judge_overturned", "quality_mean", "not_scored",
     ]  # fmt: skip
     for k in keys:
         typer.echo(f"  {k:<26} {summary.get(k)}")
@@ -107,6 +174,8 @@ def run(
     resume: Path | None = typer.Option(None, help="Results JSONL to continue"),
     approved: bool = typer.Option(False, help="Owner approved a run projected above $1"),
     dry_run: bool = typer.Option(False, help="Show the projection and stop"),
+    judge: bool = typer.Option(True, help="Let the LLM judge re-check disputed misses"),
+    judge_budget_usd: float = typer.Option(0.10, help="Hard cap for the judge"),
 ) -> None:
     """Run the agent over a bank (one model, no fallback), then score it."""
     from faa.config import get_settings
@@ -153,6 +222,10 @@ def run(
             concurrency=concurrency or s.llm_max_concurrency,
         )
     )
+    if judge:
+        run_judge(
+            out, questions, spec=s.llm_judge_model, budget_usd=judge_budget_usd, quality=False
+        )
     header, scored = score_run(questions, out)
     summary = summarize(scored)
     path = _write_summary(out, header, summary)
@@ -188,6 +261,35 @@ def score(
                 failed = [k for k, ok in item.checks.items() if not ok]
                 typer.echo(f"\n[{item.id}] {qs[item.id].question}\n  failed: {failed}")
                 typer.echo(f"  status: {item.status}; answer: {str(a.get('answer', ''))[:300]}")
+
+
+@app.command("judge")
+def judge_command(
+    results: Path = typer.Argument(..., help="Results JSONL from `faa eval run`"),
+    model: str | None = typer.Option(None, help="Judge model (default FAA_LLM_JUDGE_MODEL)"),
+    budget_usd: float = typer.Option(0.10, help="Hard cap on the judge's measured spend"),
+    quality: bool = typer.Option(False, help="Also grade every answered question 1-5"),
+) -> None:
+    """Re-check disputed misses with the LLM judge (cached), then re-score."""
+    from faa.config import get_settings
+    from faa.evals.bank import load_bank
+    from faa.evals.run import load_answers, score_run
+    from faa.evals.score import summarize
+
+    header, answers = load_answers(results)
+    questions = load_bank(header["bank"])
+    spec = model or get_settings().llm_judge_model
+    overturned = run_judge(results, questions, spec=spec, budget_usd=budget_usd, quality=quality)
+    header, scored = score_run(questions, results)
+    summary = summarize(scored)
+    path = _write_summary(results, header, summary)
+    typer.echo(f"Summary: {path}")
+    _print_summary(summary)
+    if overturned:
+        typer.echo("\nOverturned by the judge (read these):")
+        qs = {q.id: q for q in questions}
+        for qid in overturned:
+            typer.echo(f"  [{qid}] {qs[qid].question}\n    {answers[qid]['answer'].get('answer')}")
 
 
 @app.command("baseline")
