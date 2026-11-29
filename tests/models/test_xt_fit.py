@@ -48,3 +48,33 @@ def test_value_at_and_roundtrip() -> None:
     assert grid.value_at([10, 110], [40, 40]) == pytest.approx([0.25, 0.5], abs=1e-6)
     again = XTGrid.from_dict(grid.to_dict())
     assert np.allclose(again.values, grid.values, atol=1e-6)
+
+
+def test_match_actions_and_wc2022_guard() -> None:
+    from pathlib import Path
+
+    from faa.models.xt.data import build_xt_data, match_actions
+    from tests.fixtures import event, shot
+
+    events = [
+        event(1, "Pass", location=[50.0, 40.0], **{"pass": {"end_location": [70.0, 40.0]}}),
+        event(
+            2,
+            "Pass",
+            location=[70.0, 40.0],
+            **{"pass": {"end_location": [90.0, 40.0], "outcome": {"name": "Incomplete"}}},
+        ),
+        event(3, "Carry", location=[70.0, 40.0], carry={"end_location": [80.0, 35.0]}),
+        shot(4, [110.0, 40.0], outcome="Goal"),
+        shot(5, [108.0, 40.0], shot_type="Penalty"),
+        shot(6, [108.0, 40.0], period=5),
+    ]
+    moves, shots = match_actions(1, events)
+    assert [(m["type"], m["success"]) for m in moves] == [
+        ("Pass", True),
+        ("Pass", False),
+        ("Carry", True),
+    ]
+    assert shots == [{"match_id": 1, "x": 110.0, "y": 40.0, "goal": True}]
+    with pytest.raises(ValueError, match="held out"):
+        build_xt_data(None, Path(), competitions=[(43, 106)])  # type: ignore[arg-type]
