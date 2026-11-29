@@ -23,6 +23,8 @@ dependencies = [
     "scikit-learn>=1.5",
     "xgboost>=2.1",
     "joblib>=1.4",
+    "mplsoccer>=1.4",
+    "networkx>=3.3",
 ]
 
 [project.scripts]
