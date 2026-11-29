@@ -108,7 +108,7 @@ def handwritten(ctx: ToolContext) -> list[Question]:
     add(
         "final-outpress",
         "comparative",
-        "Did Argentina out-press France in the final?",
+        "Did Argentina out-press France in the final, going by PPDA?",
         status="answered",
         entity=_top(ppda, lowest=True),
         candidates=["Argentina", "France"],
@@ -152,7 +152,7 @@ def handwritten(ctx: ToolContext) -> list[Question]:
         "In the final, who was France's most threatening passer by xT?",
         status="answered",
         entity=_top(fr),
-        candidates=list(fr),
+        candidates=sorted(fr),
     )
     arg = _values(
         ctx,
@@ -169,7 +169,7 @@ def handwritten(ctx: ToolContext) -> list[Question]:
         "Who was Argentina's top xT player from progressive passes in the final?",
         status="answered",
         entity=_top(arg),
-        candidates=list(arg),
+        candidates=sorted(arg),
     )
     press = _values(ctx, name="pressures", match_id=final, team="Argentina")["values"]["Argentina"]
     add(

@@ -14,7 +14,7 @@ import typer
 
 app = typer.Typer(help="Eval harness (PLAN.md section 7).", no_args_is_help=True)
 
-DEFAULT_BANK = "wc2022-v1"
+DEFAULT_BANK = "wc2022-v2"
 APPROVAL_USD = 1.0  # CLAUDE.md: ask the owner before any run projected above $1
 
 

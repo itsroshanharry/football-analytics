@@ -93,7 +93,7 @@ def _scorers(ctx: ToolContext, match_id: int) -> dict[str, dict[str, int]]:
         "SELECT e.team, coalesce(l.nickname, e.player), count(*) FROM events e "
         "LEFT JOIN lineups l ON l.match_id = e.match_id AND l.player_id = e.player_id "
         "WHERE e.match_id = ? AND e.type = 'Shot' AND e.outcome = 'Goal' AND e.period < 5 "
-        "GROUP BY 1, 2",
+        "GROUP BY 1, 2 ORDER BY 1, 2",
         [match_id],
     ).fetchall()
     out: dict[str, dict[str, int]] = {}
@@ -327,7 +327,7 @@ def multi_xt_player(ctx: ToolContext, rng: random.Random, matches: list[Match]) 
                 f"Which {team} player added the most xT with progressive passes against {opp}?",
                 status="answered",
                 entity=top,
-                candidates=list(vals),
+                candidates=sorted(vals),
                 numbers=[Number(value=v, tol=TOL["xt"], label=f"{top} xT")],
                 calls=[
                     Call(
@@ -587,11 +587,30 @@ TEMPLATES = [
 ]
 
 
+def _repeat_stages(matches: list[Match]) -> dict[int, str]:
+    """match_id -> stage, for fixtures played twice (Croatia v Morocco: group stage and
+    3rd place final). Questions about them must name the stage, or they are ambiguous."""
+    pairs: dict[frozenset[str], list[Match]] = {}
+    for m in matches:
+        pairs.setdefault(frozenset((m["home_team"], m["away_team"])), []).append(m)
+    return {int(m["match_id"]): str(m["stage"]) for ms in pairs.values() if len(ms) > 1 for m in ms}
+
+
+def _name_stage(q: Question, stages: dict[int, str]) -> Question:
+    mid = next((m for m in stages if f"-{m}" in q.id), None)
+    if mid is None:
+        return q
+    text = q.question.rstrip("?.")
+    end = q.question[len(text) :]
+    return q.model_copy(update={"question": f"{text} in the {stages[mid].lower()}{end}"})
+
+
 def generate(ctx: ToolContext, seed: int = 2022) -> list[Question]:
     """The full bank: every template, then the hand-written questions."""
     matches = ctx.db.matches().to_dicts()
+    stages = _repeat_stages(matches)
     questions: list[Question] = []
     for i, template in enumerate(TEMPLATES):
         # One RNG per template, so adding a template doesn't reshuffle the others.
         questions += template(ctx, random.Random(seed * 100 + i), matches)
-    return questions + handwritten(ctx)
+    return [_name_stage(q, stages) for q in questions] + handwritten(ctx)
