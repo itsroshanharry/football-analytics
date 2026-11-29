@@ -42,7 +42,8 @@ class AnalystDB:
     ) -> None:
         self.con.close()
 
-    def _frame(self, sql: str, params: list[Any] | None = None) -> pl.DataFrame:
+    def frame(self, sql: str, params: list[Any] | None = None) -> pl.DataFrame:
+        """Run a read-only query and return a Polars frame (parameters bound, never inlined)."""
         frame = pl.from_arrow(self.con.sql(sql, params=params or []).to_arrow_table())
         assert isinstance(frame, pl.DataFrame)
         return frame
@@ -50,14 +51,14 @@ class AnalystDB:
     def events(self, match_id: int | None = None) -> pl.DataFrame:
         """Events (with our model's `xg` on shots) for one match, or all matches."""
         if match_id is None:
-            return self._frame(EVENTS_WITH_XG.format(where=""))
-        return self._frame(EVENTS_WITH_XG.format(where="WHERE e.match_id = ?"), [match_id])
+            return self.frame(EVENTS_WITH_XG.format(where=""))
+        return self.frame(EVENTS_WITH_XG.format(where="WHERE e.match_id = ?"), [match_id])
 
     def matches(self) -> pl.DataFrame:
-        return self._frame("SELECT * FROM matches ORDER BY match_date, match_id")
+        return self.frame("SELECT * FROM matches ORDER BY match_date, match_id")
 
     def match(self, match_id: int) -> dict[str, Any]:
-        rows = self._frame("SELECT * FROM matches WHERE match_id = ?", [match_id])
+        rows = self.frame("SELECT * FROM matches WHERE match_id = ?", [match_id])
         if rows.height == 0:
             raise LookupError(f"match {match_id} not in the analyst database")
         return rows.row(0, named=True)
