@@ -65,6 +65,13 @@ def test_match_actions_and_wc2022_guard() -> None:
             **{"pass": {"end_location": [90.0, 40.0], "outcome": {"name": "Incomplete"}}},
         ),
         event(3, "Carry", location=[70.0, 40.0], carry={"end_location": [80.0, 35.0]}),
+        event(
+            7,
+            "Pass",
+            location=[119.0, 1.0],
+            **{"pass": {"end_location": [110.0, 40.0], "type": {"name": "Corner"}}},
+        ),
+        shot(8, [100.0, 40.0], shot_type="Free Kick"),
         shot(4, [110.0, 40.0], outcome="Goal"),
         shot(5, [108.0, 40.0], shot_type="Penalty"),
         shot(6, [108.0, 40.0], period=5),

@@ -14,6 +14,10 @@ from faa.ingest.pipeline import bounded_map
 from faa.ingest.schema import EventIn, validate
 from faa.ingest.source import OpenData
 
+# Set-piece restarts are not open-play threat: a corner delivered into the box would
+# otherwise dominate (docs/FINDINGS.md). Shared with faa.metrics.xt.
+SET_PIECE_PASS_TYPES = ("Corner", "Free Kick", "Throw-in", "Goal Kick", "Kick Off")
+
 # (competition_id, season_id): WC 2018, Euro 2020, Euro 2024, Copa America 2024, AFCON 2023.
 XT_COMPETITIONS = [(43, 3), (55, 43), (55, 282), (223, 282), (1267, 107)]
 
@@ -21,9 +25,10 @@ XT_COMPETITIONS = [(43, 3), (55, 43), (55, 282), (223, 282), (1267, 107)]
 def match_actions(
     match_id: int, events: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(moves, shots) from one match's raw events. Moves are passes and carries with an
-    end location; a pass succeeds when StatsBomb records no outcome, and a carry always
-    does. Shots exclude penalties and shootouts."""
+    """(moves, shots) from one match's raw events, open play only. Moves are passes and
+    carries with an end location, excluding set-piece passes; a pass succeeds when
+    StatsBomb records no outcome, and a carry always does. Shots exclude penalties,
+    direct free kicks, corners and shootouts."""
     moves, shots = [], []
     for e in events:
         if e["period"] >= 5 or "location" not in e:
@@ -32,6 +37,8 @@ def match_actions(
         if kind in ("Pass", "Carry"):
             body = e["pass" if kind == "Pass" else "carry"]
             if "end_location" not in body:
+                continue
+            if (body.get("type") or {}).get("name") in SET_PIECE_PASS_TYPES:
                 continue
             moves.append(
                 {
@@ -44,7 +51,7 @@ def match_actions(
                     "success": kind == "Carry" or "outcome" not in body,
                 }
             )
-        elif kind == "Shot" and e["shot"]["type"]["name"] != "Penalty":
+        elif kind == "Shot" and e["shot"]["type"]["name"] == "Open Play":
             shots.append(
                 {
                     "match_id": match_id,

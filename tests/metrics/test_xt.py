@@ -4,6 +4,7 @@
 - Player 1 passes R -> L (complete):  -0.25
 - Player 2 carries L -> R:            +0.25 (distance 60 -> 50: not progressive)
 - Player 2 passes L -> R, incomplete: not valued
+- Player 2 takes a corner into R: a set piece, not valued
 """
 
 from typing import Any
@@ -30,6 +31,13 @@ def _events() -> list[dict[str, Any]]:
             carry={"end_location": [70.0, 40.0]},
         ),
         event(
+            5,
+            "Pass",
+            player_id=2,
+            location=[119.0, 1.0],
+            **{p: {"end_location": [110.0, 40.0], "type": {"name": "Corner"}}},
+        ),
+        event(
             4,
             "Pass",
             player_id=2,
@@ -41,7 +49,8 @@ def _events() -> list[dict[str, Any]]:
 
 def test_value_moves() -> None:
     v = value_moves(frame(_events()), _fit())
-    assert v["id"].to_list() == ["ev-0001", "ev-0002", "ev-0003"]  # incomplete pass excluded
+    # incomplete pass and corner excluded
+    assert v["id"].to_list() == ["ev-0001", "ev-0002", "ev-0003"]
     assert v["xt_added"].to_list() == pytest.approx([0.25, -0.25, 0.25], abs=1e-6)
     assert v["progressive"].to_list() == [True, False, False]
 

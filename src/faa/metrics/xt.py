@@ -1,7 +1,8 @@
 """Value passes and carries by Expected Threat added (xT(end) - xT(start)).
 
-Only successful moves are valued (a completed pass, or any carry), as in the original
-xT; failed moves count as 0. The grid is fitted on other tournaments
+Only successful open-play moves are valued (a completed pass, or any carry), as in the
+original xT; failed moves count as 0, and set-piece passes (corners, free kicks,
+throw-ins, goal kicks, kick-offs) are not valued. The grid is fitted on other tournaments
 (faa.models.xt) and passed in, so these functions stay pure.
 
 A move is *progressive* when it ends at least 25% closer to the centre of the goal
@@ -15,7 +16,8 @@ from typing import Literal
 import numpy as np
 import polars as pl
 
-from faa.metrics.core import EventFilter, MetricResult, apply_filter
+from faa.metrics.core import EventFilter, MetricResult, apply_filter, enrich
+from faa.models.xt.data import SET_PIECE_PASS_TYPES
 from faa.models.xt.fit import XTGrid
 
 GOAL_X, GOAL_Y = 120.0, 40.0
@@ -23,12 +25,14 @@ PROGRESSIVE_SHARE = 0.75
 
 
 def value_moves(events: pl.DataFrame, grid: XTGrid) -> pl.DataFrame:
-    """Successful passes and carries with xt_start, xt_end, xt_added and progressive."""
-    moves = events.filter(
+    """Successful open-play passes and carries with xt_start, xt_end, xt_added and
+    progressive."""
+    moves = enrich(events).filter(
         pl.col("type").is_in(["Pass", "Carry"])
         & pl.col("end_x").is_not_null()
         & pl.col("location_x").is_not_null()
         & ((pl.col("type") == "Carry") | pl.col("outcome").is_null())
+        & ~pl.col("pass_type").fill_null("").is_in(SET_PIECE_PASS_TYPES)
     )
     if moves.height == 0:
         return moves.with_columns(
