@@ -259,7 +259,7 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 
 ## ADR-024: One model for every role: gpt-6-luna, with gpt-oss-120b as fallback
 - **Date:** 2026-11-29 · **Phase:** 4 · **Status:** Accepted (to be confirmed by Phase 5 eval rates)
-- **Decision:** the planner, executor and composer all use `prime:openai/gpt-6-luna`. `FAA_LLM_EVAL_MODEL` uses it too. If the gateway model is unserved or rate-limited, switch `FAA_LLM_MODEL` to `prime:openai/gpt-oss-120b`, which Prime hosts itself.
+- **Decision:** the planner, executor and composer all use `prime:openai/gpt-6-luna`. `FAA_LLM_EVAL_MODEL` uses it too. Fallbacks: ADR-025.
 - **Evidence** (MODEL_PROBES.md, 2026-11-29 later):
   - 8/8 on the 8-question screen at $0.009, the cheapest of the nine models run.
   - 12/12 on the improved system at $0.024 for 12 (about $0.002 per question), 3–14 s.
@@ -270,6 +270,14 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   - **Composer:** its typical failure (reversed PPDA) is now caught by code (ADR-023). A Claude composer would cost about 15× the current whole-agent cost per question (Sonnet 5.5 probes at about 18× gpt-oss-120b) for no measured gain.
 - **Revisit** if Phase 5 shows role-specific failures, for example composer writing quality or executor misses on harder multi-step questions. Per-role models stay supported (ADR-022).
 - **Watch:** gpt-6-luna makes one tool call per turn (no parallel calls), so it takes more rounds; latency was still within the 15 s target. Gateway availability is a risk (DeepSeek v4.1 Flash was rate-limited on two days).
+
+## ADR-025: Fallback chain for the app: gpt-6-luna → gpt-oss-120b → gemini-2.5-flash
+- **Date:** 2026-11-29 · **Phase:** 4 · **Status:** Accepted
+- **Decision:** `FAA_LLM_FALLBACK_MODELS=prime:openai/gpt-oss-120b,prime:google/gemini-2.5-flash`. `faa ask` uses `get_app_llm_client`, which moves down the chain on a provider failure and stays on the fallback for 5 minutes. Probes and evals don't fall back.
+- **Order:**
+  1. **gpt-oss-120b:** the only strong model in the screen that Prime hosts itself (`serving: hosted`), so it doesn't share the gateway route of gpt-6-luna. 8/8 on the screen, 10/12 on the improved system, about 2× gpt-6-luna's cost.
+  2. **gemini-2.5-flash:** gateway, but a different upstream (Google), so an OpenAI-side outage doesn't take out both. Chosen over gemini-3.8-flash: both were 8/8 on the screen, but 2.5 cost $0.042 vs $0.072 for 8 questions and was faster (3.5–14.8 s vs 3.7–23.5 s). It was not run on the improved 12-question system.
+- **Caveat:** "hosted" doesn't guarantee availability: DeepSeek v4.1 Flash is hosted and was rate-limited on two days.
 
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
