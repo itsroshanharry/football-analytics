@@ -14,6 +14,7 @@ uv run faa eval run --dry-run [--subset 50]    # show the cost projection only
 uv run faa eval run --subset 50                # run the agent (FAA_LLM_EVAL_MODEL), then score
 uv run faa eval run --budget-usd 0.8 --approved   # full bank; --approved needed above $1
 uv run faa eval score <results.jsonl> [--show-wrong]   # re-score a past run (no LLM calls)
+uv run faa eval judge <results.jsonl> [--quality]   # LLM judge on disputed misses (cached)
 uv run faa eval baseline <results.jsonl>       # record the run as evals/results/baseline.json
 ```
 
@@ -35,6 +36,13 @@ uv run faa eval baseline <results.jsonl>       # record the run as evals/results
 **Tolerances:** counts exact (±0.4); xG, xT and PPDA ±0.011 (2-decimal display); percentages ±0.06.
 
 **Tool-trajectory check** (separate from correctness): the expected tool and key arguments, such as `period=1` for "first half" or `by="player"` for "which player".
+
+## LLM judge (ADR-027)
+
+Code is the scorer. The judge (`FAA_LLM_JUDGE_MODEL`, default `prime:anthropic/claude-sonnet-5.5`) only re-checks **disputed misses**: answers whose *only* failed check is the wording-sensitive entity check ("France were out-pressed by Argentina"). It gets the question, the code's ground truth (authoritative) and the answer.
+- It can turn a disputed miss into a pass, never a pass into a miss. Every overturn is listed for a human to read, and counted as `judge_overturned`.
+- `--quality` also grades every answered question 1–5 (direct, clear, coach-friendly), reported as `quality_mean`; it never changes correctness.
+- Verdicts are cached in `<results>.judge.jsonl` by question and answer text, so re-scoring never pays twice. `faa eval run` judges disputed misses automatically (`--no-judge` to skip; `--judge-budget-usd`, default $0.10).
 
 ## Metrics per run (PLAN.md §7.3, targets from §1.4)
 

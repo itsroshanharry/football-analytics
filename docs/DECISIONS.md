@@ -294,5 +294,16 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Spend control:** the projection comes from the model's own past answers. The run won't start above the budget, or above $1 without `--approved`.
 - **CI gate:** deferred; the owner will decide later (secret, cost per PR, trigger).
 
+## ADR-027: An LLM judge only for disputed misses; Claude Sonnet 5.5
+- **Date:** 2026-11-29 · **Phase:** 5 · **Status:** Accepted
+- **Decision:** code stays the primary scorer (numbers, status, charts, tool calls). An LLM judge re-checks only answers whose sole failed check is the entity check, which wording can fool. It may overturn a miss into a pass, never the reverse; overturns are listed for review. An optional `--quality` pass grades answers 1–5, reported separately.
+- **Why not judge everything:** the bank's answers are checkable facts. A judge would add cost, run-to-run variance and its own errors (accepting "3.2" for 3.11), and make baseline comparisons noisy.
+- **Model: `prime:anthropic/claude-sonnet-5.5`.**
+  - It is a different family from the agent (gpt-6-luna), so it isn't grading its own style.
+  - It passed every probe case at 1.4 s mean (MODEL_PROBES.md, 2026-11-29 later).
+  - Volume is small (an estimated 10–30 disputed answers per full run), so its price ($2 / $10 per M) costs a few cents per run: about $0.002 per call from its own probe usage.
+  - **Alternative:** `prime:google/gemini-2.5-flash`, about 5× cheaper. Use it for the `--quality` pass over all 356 answers (Sonnet would be about $0.80 for that).
+- **Spend:** the judge projects from its own past calls (judge logs, then probes) and has its own hard budget (default $0.10).
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
