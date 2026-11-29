@@ -7,8 +7,8 @@ The LLM layer (`src/faa/llm`) is provider-agnostic. Agent, report and eval code 
 Set the spec in `.env` (see `.env.example`):
 
 ```
-FAA_LLM_MODEL=prime:openai/gpt-oss-120b         # the agent
-FAA_LLM_EVAL_MODEL=prime:deepseek/deepseek-v4.1-flash-1017   # cheap CI eval subset
+FAA_LLM_MODEL=prime:openai/gpt-6-luna      # the agent (ADR-024); fallback prime:openai/gpt-oss-120b
+FAA_LLM_EVAL_MODEL=prime:openai/gpt-6-luna # CI eval subset
 ```
 
 | Provider | Spec example | Adapter | Key env var | Notes |
@@ -19,7 +19,7 @@ FAA_LLM_EVAL_MODEL=prime:deepseek/deepseek-v4.1-flash-1017   # cheap CI eval sub
 | `groq` | `groq:<model>` | OpenAI-compatible | `GROQ_API_KEY` | |
 | `custom` | `custom:<model>` | OpenAI-compatible | `CUSTOM_LLM_API_KEY` + `CUSTOM_LLM_BASE_URL` | Azure OpenAI's v1 API (`https://<resource>.openai.azure.com/openai/v1/`, model = deployment name), vLLM, a LiteLLM proxy, OpenRouter, and so on. |
 
-Prime's gateway also lists Claude, GPT and Gemini models (e.g. `prime:anthropic/claude-sonnet-5.5`), billed to the Prime wallet. Gateway models can be listed but unserved, so probe them first.
+Prime's gateway also lists Claude, GPT and Gemini models (e.g. `prime:anthropic/claude-sonnet-5.5`), billed to the Prime wallet. Gateway models can be listed but unserved or rate-limited (DeepSeek v4.1 Flash was, on two days), so probe them first and keep a Prime-hosted fallback.
 
 Add a new OpenAI-compatible provider with one entry in `faa.llm.providers.PROVIDERS` and one settings field for its key.
 

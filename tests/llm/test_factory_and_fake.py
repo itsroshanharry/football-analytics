@@ -42,7 +42,7 @@ def test_default_model_is_prime_openai_compat() -> None:
     client = get_llm_client(settings=_settings(PRIME_API_KEY="k"), pricing=PRICE)
     assert isinstance(client, OpenAICompatClient)
     assert client.provider == "prime"
-    assert client.model == "openai/gpt-oss-120b"
+    assert client.model == "openai/gpt-6-luna"
 
 
 def test_switch_provider_by_spec_only() -> None:

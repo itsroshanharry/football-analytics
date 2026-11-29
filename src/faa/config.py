@@ -45,14 +45,13 @@ class Settings(BaseSettings):
 
     # --- LLM: which model ------------------------------------------------------
     # Spec strings "<provider>:<model id>" (see faa.llm.providers). Switching model or
-    # provider is a config change only. Defaults chosen from probes: DECISIONS.md ADR-008.
-    llm_model: str = Field(default="prime:openai/gpt-oss-120b", alias="FAA_LLM_MODEL")
+    # provider is a config change only. Defaults chosen from probes and whole-agent runs:
+    # DECISIONS.md ADR-024 (fallback if the gateway model is unserved: prime:openai/gpt-oss-120b).
+    llm_model: str = Field(default="prime:openai/gpt-6-luna", alias="FAA_LLM_MODEL")
     # Optional per-role models for the agent (ADR-022); unset = FAA_LLM_MODEL.
     llm_planner_model: str | None = Field(default=None, alias="FAA_LLM_PLANNER_MODEL")
     llm_composer_model: str | None = Field(default=None, alias="FAA_LLM_COMPOSER_MODEL")
-    llm_eval_model: str = Field(
-        default="prime:deepseek/deepseek-v4.1-flash-1017", alias="FAA_LLM_EVAL_MODEL"
-    )
+    llm_eval_model: str = Field(default="prime:openai/gpt-6-luna", alias="FAA_LLM_EVAL_MODEL")
 
     # --- LLM: generation + cost safety (docs/LLM_PROVIDERS.md) ----------------
     llm_max_tokens: int = Field(default=4096, gt=0, alias="FAA_LLM_MAX_TOKENS")
