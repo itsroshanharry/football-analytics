@@ -1,0 +1,50 @@
+"""xT value iteration on a hand-solvable 2 x 1 grid (cells L = x<60, R = x>=60).
+
+Right cell R: 4 shots (2 goals) and 4 successful moves that stay in R.
+  s = 4/8 = 0.5, g = 0.5, m = 0.5, T(R->R) = 1
+  xT_R = 0.5*0.5 + 0.5*1*xT_R  =>  xT_R = 0.25 / 0.5 = 0.5
+Left cell L: 4 moves, 2 successful into R, 2 failed. No shots.
+  s = 0, m = 1, T(L->R) = 2/4 = 0.5
+  xT_L = 1 * 0.5 * xT_R = 0.25
+"""
+
+import numpy as np
+import pytest
+
+from faa.models.xt.fit import XTGrid, cell_index, fit_xt
+
+
+def _fit() -> XTGrid:
+    start_x = [90, 90, 90, 90, 30, 30, 30, 30]
+    end_x = [100, 100, 100, 100, 70, 70, 70, 70]
+    success = [True, True, True, True, True, True, False, False]
+    y = [40] * 8
+    return fit_xt(
+        (start_x, y),
+        (end_x, y),
+        success,
+        ([100, 100, 100, 100], [40] * 4),
+        [True, True, False, False],
+        nx=2,
+        ny=1,
+    )
+
+
+def test_cell_index_and_edges() -> None:
+    assert cell_index([0, 59.9, 60, 120], [0, 0, 79.9, 80], nx=2, ny=2).tolist() == [0, 0, 3, 3]
+
+
+def test_value_iteration_hand_solved() -> None:
+    grid = _fit()
+    assert grid.values[0, 1] == pytest.approx(0.5, abs=1e-6)
+    assert grid.values[0, 0] == pytest.approx(0.25, abs=1e-6)
+    assert grid.shot_prob[0].tolist() == [0.0, 0.5]
+    assert grid.goal_prob[0, 1] == 0.5
+    assert (grid.n_moves, grid.n_shots) == (8, 4)
+
+
+def test_value_at_and_roundtrip() -> None:
+    grid = _fit()
+    assert grid.value_at([10, 110], [40, 40]) == pytest.approx([0.25, 0.5], abs=1e-6)
+    again = XTGrid.from_dict(grid.to_dict())
+    assert np.allclose(again.values, grid.values, atol=1e-6)
