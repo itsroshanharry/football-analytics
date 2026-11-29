@@ -69,6 +69,13 @@ ANSWER_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 NO_TOOLS = ("out_of_scope", "ambiguous")
+DISCOVERY_TOOLS = {"list_matches", "list_metrics"}
+FETCH_NUDGE = (
+    "You have only looked up IDs or metric names so far. Now call the tools that return the "
+    "facts this question needs (get_match_summary, compute_metric or query_events), then stop."
+)
+# The product scope is a fixed fact the agent may always state (CLAUDE.md rule 9).
+SCOPE_FACTS = "FIFA World Cup 2022, 64 matches"
 TOOL_RESULT_CHARS = 6000  # per tool result shown to the LLM
 FAIL_SAFE = (
     "I couldn't verify every number in my draft answer against the tool results, so I'm not "
@@ -189,12 +196,18 @@ class Agent:
         ]
         results: list[ToolResult] = []
         specs = self.tools.specs()
+        nudged = False
         for _ in range(self.max_tool_rounds):
             r = await self._llm(
                 messages, system=self.prompts["executor"], tools=specs, max_tokens=4096
             )
             messages.append(r.to_message())
             if not r.tool_calls:
+                # Stopping after only discovery calls means the facts were never fetched.
+                if not nudged and all(t.name in DISCOVERY_TOOLS for t in results):
+                    nudged = True
+                    messages.append(Message("user", FETCH_NUDGE))
+                    continue
                 break
             outcomes = await asyncio.gather(*(self._run_tool(tc) for tc in r.tool_calls))
             results += outcomes
@@ -244,7 +257,7 @@ class Agent:
             str(k.get("value", "")) for k in d.get("key_numbers", [])
         ]
         outputs = [r.data for r in s.get("tool_results", []) if r.ok]
-        report = verify(texts, outputs, question=s["question"])
+        report = verify(texts, outputs, question=f"{s['question']} ({SCOPE_FACTS})")
         state: State = {"reports": [*s.get("reports", []), report]}
         if report.ok:
             state["final"] = d

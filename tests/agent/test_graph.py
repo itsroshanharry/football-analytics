@@ -134,3 +134,35 @@ def test_agent_over_mcp_backend(ctx: ToolContext) -> None:
 
     a = asyncio.run(run())
     assert a.verified and a.evidence[0]["event_ids"] == ["1001-ev-0001"]
+
+
+def test_executor_is_nudged_once_after_discovery_only(ctx: ToolContext) -> None:
+    lookup = ToolCall("c0", "list_matches", {})
+    llm = ScriptedLLMClient(
+        [
+            PLAN,
+            tools(lookup),
+            text("done"),
+            tools(SHOTS),
+            text("done"),
+            answer("Northland had 1 shot.", "1"),
+        ]
+    )
+    a = _ask(Agent(llm, InProcessTools(ctx)))
+    assert a.verified and [e["tool"] for e in a.evidence] == ["list_matches", "compute_metric"]
+    assert "only looked up IDs" in llm.calls[3].messages[-1].content  # type: ignore[operator]
+
+
+def test_scope_facts_are_allowed_in_a_clarifying_question(ctx: ToolContext) -> None:
+    plan = text(
+        {"category": "ambiguous", "plan": [], "clarifying_question": "Which match?", "reason": ""}
+    )
+    ask = text(
+        {
+            "status": "needs_clarification",
+            "answer": "Which of the 64 matches of the World Cup 2022 do you mean?",
+            "key_numbers": [],
+        }
+    )
+    a = _ask(Agent(ScriptedLLMClient([plan, ask]), InProcessTools(ctx)), "How did we do?")
+    assert a.verified and a.status == "needs_clarification"
