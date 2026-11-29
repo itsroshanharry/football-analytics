@@ -190,3 +190,43 @@ def test_roles_can_use_different_models(ctx: ToolContext) -> None:
     a = _ask(agent)
     assert a.verified
     assert (len(planner.calls), len(executor.calls), len(composer.calls)) == (1, 2, 1)
+
+
+def test_missing_filter_triggers_one_coverage_nudge(ctx: ToolContext) -> None:
+    plan = text(
+        {
+            "category": "metric",
+            "plan": ["compute_metric shots, first 30 minutes"],
+            "filters": {"team": "Northland", "player": None, "period": None,
+                        "minute_from": 0, "minute_to": 30, "zone": None},
+            "clarifying_question": "",
+            "reason": "",
+        }
+    )  # fmt: skip
+    windowed = ToolCall(
+        "c2",
+        "compute_metric",
+        {"name": "shots", "match_id": 1001, "team": "Northland", "minute_from": 0, "minute_to": 30},
+    )
+    llm = ScriptedLLMClient(
+        [plan, tools(SHOTS), text("done"), tools(windowed), text("done"),
+         answer("Northland had 1 shot.", "1")]
+    )  # fmt: skip
+    a = _ask(Agent(llm, InProcessTools(ctx)))
+    nudge = llm.calls[3].messages[-1].content
+    assert "minute_from=0" in nudge and "minute_to=30" in nudge  # type: ignore[operator]
+    assert "team=" not in nudge  # type: ignore[operator]  # team was applied
+    assert a.nudges == ["filters"] and a.verified
+
+
+def test_missing_filters_matches_names_loosely_and_compare_sides() -> None:
+    from faa.agent.graph import missing_filters
+    from faa.agent.tool_backend import ToolResult
+
+    data = {"result": {}, "provenance": {}}
+    xt = ToolResult("compute_metric", {"name": "xt_added", "player": "Lionel Messi"}, data)
+    assert missing_filters({"player": "Messi", "team": None}, [xt]) == []
+    assert missing_filters({"team": "Argentina"}, [xt]) == ["team=Argentina"]
+    cmp = ToolResult("compare_metric", {"a": {"minute_to": 60}, "b": {"minute_from": 60}}, data)
+    assert missing_filters({"minute_from": 60}, [cmp]) == []
+    assert missing_filters({"team": "Argentina"}, []) == []  # no data call: other nudge

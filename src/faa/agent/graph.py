@@ -38,15 +38,30 @@ CATEGORIES = [
     "out_of_scope",
     "ambiguous",
 ]
+FILTER_NAMES = ("team", "player", "period", "minute_from", "minute_to", "zone")
 PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "category": {"type": "string", "enum": CATEGORIES},
         "plan": {"type": "array", "items": {"type": "string"}},
+        # Filters the question itself imposes; code checks the executor applied them.
+        "filters": {
+            "type": "object",
+            "properties": {
+                "team": {"type": ["string", "null"]},
+                "player": {"type": ["string", "null"]},
+                "period": {"type": ["integer", "null"]},
+                "minute_from": {"type": ["integer", "null"]},
+                "minute_to": {"type": ["integer", "null"]},
+                "zone": {"type": ["string", "null"]},
+            },
+            "required": list(FILTER_NAMES),
+            "additionalProperties": False,
+        },
         "clarifying_question": {"type": "string"},
         "reason": {"type": "string"},
     },
-    "required": ["category", "plan", "clarifying_question", "reason"],
+    "required": ["category", "plan", "filters", "clarifying_question", "reason"],
     "additionalProperties": False,
 }
 STATUSES = ["answered", "premise_corrected", "refused", "needs_clarification"]
@@ -73,6 +88,18 @@ DISCOVERY_TOOLS = {"list_matches", "list_metrics"}
 FETCH_NUDGE = (
     "You have only looked up IDs or metric names so far. Now call the tools that return the "
     "facts this question needs (get_match_summary, compute_metric or query_events), then stop."
+)
+# Tools whose arguments carry the question's filters.
+FILTERED_TOOLS = {
+    "compute_metric",
+    "compare_metric",
+    "tournament_metric",
+    "query_events",
+    "make_chart",
+}
+COVERAGE_NUDGE = (
+    "The question restricts the data by {missing}, but none of your calls used that. If the "
+    "question needs it, call the tool again with that filter; otherwise stop."
 )
 # The product scope is a fixed fact the agent may always state (CLAUDE.md rule 9).
 SCOPE_FACTS = "FIFA World Cup 2022, 64 matches"
@@ -104,6 +131,28 @@ def for_llm(r: ToolResult) -> str:
     return text
 
 
+def _same(got: Any, want: Any) -> bool:
+    if isinstance(want, str) and isinstance(got, str):
+        a, b = got.strip().lower(), want.strip().lower()
+        return a == b or a in b or b in a  # "Messi" vs "Lionel Messi"
+    return bool(got == want)
+
+
+def missing_filters(required: dict[str, Any] | None, results: list[ToolResult]) -> list[str]:
+    """Filters the planner says the question imposes ("first 30 minutes", "which
+    Argentina player") that no successful data call used. Empty if nothing is required
+    or no data call was made (the discovery nudge covers that case)."""
+    want = {k: v for k, v in (required or {}).items() if k in FILTER_NAMES and v not in (None, "")}
+    calls: list[dict[str, Any]] = []
+    for r in results:
+        if r.ok and r.name in FILTERED_TOOLS:
+            calls.append(r.arguments)
+            calls += [v for v in r.arguments.values() if isinstance(v, dict)]  # compare sides
+    if not want or not calls:
+        return []
+    return [f"{k}={v}" for k, v in want.items() if not any(_same(c.get(k), v) for c in calls)]
+
+
 def _json(r: LLMResponse) -> dict[str, Any] | None:
     try:
         obj = json.loads(r.text)
@@ -116,6 +165,7 @@ class State(TypedDict, total=False):
     question: str
     plan: dict[str, Any]
     tool_results: list[ToolResult]
+    nudges: list[str]
     draft: dict[str, Any]
     reports: list[VerifierReport]
     attempts: int
@@ -142,6 +192,7 @@ class AgentAnswer:
     cost_usd: float | None
     latency_s: float
     tool_errors: list[str] = field(default_factory=list)
+    nudges: list[str] = field(default_factory=list)  # executor nudges sent (discovery, filters)
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -208,17 +259,24 @@ class Agent:
         ]
         results: list[ToolResult] = []
         specs = self.tools.specs()
-        nudged = False
+        nudges: list[str] = []
         for _ in range(self.max_tool_rounds):
             r = await self._llm(
                 "executor", messages, system=self.prompts["executor"], tools=specs, max_tokens=4096
             )
             messages.append(r.to_message())
             if not r.tool_calls:
-                # Stopping after only discovery calls means the facts were never fetched.
-                if not nudged and all(t.name in DISCOVERY_TOOLS for t in results):
-                    nudged = True
+                # Each nudge is sent at most once; then the executor's stop stands.
+                if "fetch" not in nudges and all(t.name in DISCOVERY_TOOLS for t in results):
+                    # Stopping after only discovery calls means the facts were never fetched.
+                    nudges.append("fetch")
                     messages.append(Message("user", FETCH_NUDGE))
+                    continue
+                missing = missing_filters(plan.get("filters"), results)
+                if missing and "filters" not in nudges:
+                    nudges.append("filters")
+                    text = COVERAGE_NUDGE.format(missing=", ".join(missing))
+                    messages.append(Message("user", text))
                     continue
                 break
             outcomes = await asyncio.gather(*(self._run_tool(tc) for tc in r.tool_calls))
@@ -232,7 +290,7 @@ class Agent:
                     ],
                 )
             )
-        return {"tool_results": results}
+        return {"tool_results": results, "nudges": nudges}
 
     async def _run_tool(self, tc: ToolCall) -> ToolResult:
         if tc.parse_error:
@@ -350,6 +408,7 @@ class Agent:
             else round(sum(c or 0 for c in costs), 6),
             latency_s=round(time.perf_counter() - started, 2),
             tool_errors=[f"{r.name}: {r.error}" for r in results if not r.ok],
+            nudges=list(s.get("nudges", [])),
         )
         if self.recorder is not None:
             self.recorder.write(
