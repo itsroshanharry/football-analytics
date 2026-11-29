@@ -72,6 +72,12 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 | A4 | **Cost and latency are well inside targets.** About 8–11k input tokens per factual question across 5–6 LLM calls, $0.0026–0.0039 per question, 4–10 s. Refusals and clarifications cost about $0.0005 in about 1.3 s. A 300-question eval at this mix is projected at about $1 on gpt-oss-120b. | 8-question pilot: $0.021 |
 | A5 | Mbappé has 4 goal events in the final: 3 in play plus a shootout penalty (period 5). The tools exclude shootouts, so the agent's "three" is right. A naive SQL count says 4. | SQL check |
 
+| A6 | **The verifier checks that a number exists, not that it belongs to the claim.** gpt-oss-20b passed it with "Messi… 0.18 xT from 120 progressive passes" (120 is the pitch length, present in tool outputs), a reversed PPDA reading, and the prompt's own "Kane scored once" example. Phase 5's ground-truth evals must catch these. A claim-level check, where each key number cites its tool-result path, is the next verifier upgrade. | Multi-model pilot |
+| A7 | **Never put real names in prompt examples.** A small model copies them into answers. Prompts now use placeholders. | gpt-oss-20b: "Kane scored once, not twice" for a Mbappé question |
+| A8 | **The same model and prompt take different paths between runs** (temperature 0 notwithstanding): gpt-oss-120b went 8/8, then 6/8 on the same questions. Model and prompt decisions need eval *rates*, not single runs. | Two gpt-oss-120b pilots |
+| A9 | **Cost by role:** executor 71%, composer 19%, planner 10%. A cheaper planner can save at most about 10%. Executor input tokens (tool schemas resent each round) are the real lever. | Per-role split of the pilot |
+| A10 | **Per-token price is not cost per answer.** qwen3.8-27b is correct but costs 2× and is about 3× slower; gpt-oss-20b is 0.6× but half wrong; DeepSeek was unavailable. | Multi-model pilot |
+
 ## 4. Process and environment
 
 | # | Finding | What we do now |

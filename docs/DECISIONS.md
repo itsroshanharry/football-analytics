@@ -228,5 +228,22 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Pilot:** 8 sample questions, all verified first time, $0.021 in total, 1–10 s each.
 - **Phase 4 "Done when":** met. The agent answers sample questions with evidence, and `test_verifier_blocks_injected_wrong_number_then_accepts_fix` shows the verifier blocking a wrong number. In the live pilot it also blocked a real hallucination.
 
+## ADR-022: Per-role models, chosen by evals
+- **Date:** 2026-11-29 · **Phase:** 4 · **Status:** Accepted (model assignments provisional)
+- **Decision:** each agent role can use its own model. The executor uses `FAA_LLM_MODEL`; the planner and composer use `FAA_LLM_PLANNER_MODEL` and `FAA_LLM_COMPOSER_MODEL` (or the `--planner-model` / `--composer-model` flags), defaulting to the executor's model. All roles share one cost budget.
+- **For now, every role uses `prime:openai/gpt-oss-120b`.** Evidence from the 8-question pilot (MODEL_PROBES.md):
+  - **gpt-oss-120b** was correct on 8/8 (and 6/8 on a rerun) at about $0.003 per question.
+  - **qwen3.8-27b** was correct on 8/8 at 2× the cost and about 3× slower.
+  - **gpt-oss-20b** got 4/8, with wrong answers that passed the verifier.
+  - **DeepSeek Flash** was rate-limited by Prime.
+- **Where a split could pay, to be measured in Phase 5:**
+  - **Planner (10% of cost):** all three models classified 8/8 correctly, so a small model is the safest swap, but it saves at most about 10%.
+  - **Composer (19%):** a stronger writer (qwen3.8-27b) could improve answers for about 20% more total cost, at a latency cost.
+  - **Executor (71%):** this is the hardest role, tool choice plus filters. Keep a strong tool-user here.
+
+  The biggest saving is token-side: smaller tool schemas and fewer rounds, not a cheaper model.
+- **Selection rule:** Phase 5 runs the same eval subset across a few role combinations and picks by accuracy, hallucination rate, cost per question and P95 latency. Any run projected above $1 needs the owner's approval first.
+- **Corrects ADR-008's reasoning:** "DeepSeek is about 3.5× cheaper" assumed equal token counts. Measured cost per answer must come from that model's own runs.
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.

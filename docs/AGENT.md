@@ -30,7 +30,9 @@ question → planner → executor ⇄ tools → composer → verifier ─ok─�
 - Every LLM call goes through `MeteredClient`, with a hard per-command budget, a JSONL log of each call and a concurrency cap.
 - Each run is traced to `logs/agent/runs-*.jsonl`, with the question, plan, tool calls, verifier reports, final answer, tokens, cost and latency.
 
-**Prompts** are versioned Markdown files (`prompts/*.md`, with a version header). The current versions are planner v1, executor v2 and composer v3.
+**Prompts** are versioned Markdown files (`prompts/*.md`, with a version header). The current versions are planner v2, executor v4 and composer v4. They use placeholders, not real names, in examples (FINDINGS A7).
+
+**Models per role (ADR-022):** the executor uses `FAA_LLM_MODEL`. The planner and composer can take their own (`FAA_LLM_PLANNER_MODEL`, `FAA_LLM_COMPOSER_MODEL`, or `--planner-model` / `--composer-model`). A model comparison is in [MODEL_PROBES.md](MODEL_PROBES.md).
 
 ## Pilot (2026-11-29, `prime:openai/gpt-oss-120b`, MCP backend)
 

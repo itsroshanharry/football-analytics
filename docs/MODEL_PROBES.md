@@ -4,6 +4,22 @@ Probes are run with `uv run faa llm probe` (see [LLM_PROVIDERS.md](LLM_PROVIDERS
 
 ---
 
+## 2026-11-29: Whole-agent comparison (8 sample questions, in-process tools)
+
+The same 8 questions as the AGENT.md pilot, run on the full agent with one model for every role. "Correct" means the answer is right on inspection, not just that it passed the verifier.
+
+| Model (`prime:` …) | Correct | Cost for 8 | Time per question | Notes |
+|---|---|---|---|---|
+| `openai/gpt-oss-120b` (prompts v3) | **8/8** | $0.021 | 1.2–9.8 s | Default |
+| `openai/gpt-oss-120b` (prompts v4, rerun) | 6/8 | $0.025 | 1.2–12 s | Same model, different paths: once guessed "Group Stage" for Spain v Morocco, once dropped the minute filter. **Single runs vary; measure rates in Phase 5.** |
+| `qwen/qwen3.8-27b` | **8/8** | $0.042 (2×) | 4.8–116 s (mean ~27 s) | Richest answers (adds completion %, context). Too slow for the 15 s chat target: one false-premise question took 7 calls and 53k input tokens |
+| `openai/gpt-oss-20b` | 4/8 | $0.013 (0.6×) | 1.0–8.7 s | **Wrong answers that passed the verifier.** It copied the prompt's "Kane scored once, not twice" example into the Mbappé answer; reversed PPDA ("France pressed more… 11.73 vs 9.77"); gave the wrong player for xT; refused the Spain passes question without fetching |
+| `deepseek/deepseek-v4.1-flash-1017` | n/a | $0.0008 | n/a | **8/8 `provider_error`:** Prime rate-limited it (429 after retries). Availability is part of model choice |
+
+**Cost by role** (gpt-oss-120b pilot): planner 10%, **executor 71%**, composer 19%. The executor resends the 7 tool schemas and results on each tool round, which makes its traffic input-heavy. Prime served 40k of the 57k input tokens from cache.
+
+**Correction:** on 2026-11-28 I projected DeepSeek Flash at about 3.5× cheaper per eval question than gpt-oss-120b, assuming both use the same token counts. That broke our own rule ("project from that model's own usage"). The probe itself showed DeepSeek using about 2× the input tokens for the same prompts (a different tokenizer and chat template) and about 2× the output. The owner's earlier project found it about 3× **more** expensive per task, with 3.6× the output tokens (hidden reasoning), though more accurate there. Its cost on this agent is unmeasured until Prime stops rate-limiting it.
+
 ## 2026-11-28: Prime Inference, hosted models with tool calling
 
 - **Setup:** 12 "Hosted by Prime" models (base tier; `-flex`/`-fast` variants not probed), `temperature=0`, `reasoning_effort=low`, `max_tokens` 2048 per case (512 for `smoke`).
