@@ -7,10 +7,9 @@ import asyncio
 from faa.agent.tool_backend import InProcessTools, MCPTools
 from faa.tools.context import ToolContext
 from faa.tools.server import build_server
-from tests.tools.conftest import ctx  # noqa: F401  (pytest fixture)
 
 
-def test_in_process_and_mcp_backends_agree(ctx: ToolContext) -> None:  # noqa: F811
+def test_in_process_and_mcp_backends_agree(ctx: ToolContext) -> None:
     args = {"name": "shots", "match_id": 1001}
 
     async def run() -> None:
