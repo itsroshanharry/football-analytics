@@ -9,7 +9,7 @@ The code lives in `src/faa/evals` (typed, tested, importable); this folder holds
 ## Commands
 
 ```
-uv run faa eval build                          # regenerate evals/banks/wc2022-v1.jsonl (no LLM calls)
+uv run faa eval build [--name wc2022-v2]        # regenerate a bank (no LLM calls)
 uv run faa eval run --dry-run [--subset 50]    # show the cost projection only
 uv run faa eval run --subset 50                # run the agent (FAA_LLM_EVAL_MODEL), then score
 uv run faa eval run --budget-usd 0.8 --approved   # full bank; --approved needed above $1
@@ -18,7 +18,7 @@ uv run faa eval judge <results.jsonl> [--quality]   # LLM judge on disputed miss
 uv run faa eval baseline <results.jsonl>       # record the run as evals/results/baseline.json
 ```
 
-## Bank `wc2022-v1` (356 questions)
+## Bank `wc2022-v2` (356 questions)
 
 | Category | n | Ground truth | Scored as |
 |---|---|---|---|
@@ -54,3 +54,11 @@ Code is the scorer. The judge (`FAA_LLM_JUDGE_MODEL`, default `prime:google/gemi
 - **Cost:** the projection uses that model's own past answers (agent traces and eval results). The run refuses to start if the projection exceeds `--budget-usd`, or exceeds $1 without `--approved` (the owner's rule). The budget is also enforced on measured spend while running.
 - **Appends as it goes:** each raw answer is written to the results JSONL as it arrives; `--resume <file>` continues a stopped run without repeating answered questions.
 - **Scoring is separate from running,** so improving the scorer never needs new LLM calls.
+
+## Runs
+
+| Run | Bank | Model | Accuracy | Numeric | Invented numbers | Refusal | Premise | Clarify | Chart | Tool calls | P95 (non-chart) | Cost |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 (2026-11-29) | v1 | gpt-6-luna | 91.6% | 90.0% | 0% | 100% | 89.3% | 94.1% | 100% | 91.3% | 21.5 s | $0.587 ($0.0016/q) |
+
+Run 1 is not the baseline: most misses were verifier false alarms, a missing tool field and bank ambiguities, all fixed for v2 (FINDINGS A16–A19). The judge overturned none (1 disputed answer, $0.0006).

@@ -84,6 +84,11 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 | A14 | **Cheapest is not weakest.** gpt-6-luna ($0.10 / $0.50 per M) matched or beat models costing 3–8× more per answer: 8/8, then 12/12 on the improved system, at about $0.002 per question. Per-answer cost, measured on the whole agent, is what counts (A10). | Whole-agent screen |
 | A15 | **"First half" means `period=1`, not minutes 0–45.** gpt-oss-120b used 0–45 and missed a first-half stoppage-time shot (6 instead of 7). | Morocco vs Portugal |
 
+| A16 | **The first eval run's misses were mostly ours, not the model's.** Of 30 wrong answers out of 356: 17 were the verifier failing safe on correct drafts ("Round of 16" read as an invented 16; "Belgium's PPDA against Croatia was 21.39" attributed to Croatia; "fell by 7.95" when the tool said −7.95; a scoreline "3–0" split between teams; "which two teams?" in a clarification); 9 were a tool gap (the match summary had no goal scorers, so the agent refused or guessed); 4 were bank ambiguity (Croatia and Morocco met twice; "out-press" without a metric). Each now has a fix and a regression test. | Eval run 1, `wc2022-v1`, gpt-6-luna |
+| A17 | **The verifier checks numbers, not names.** With no scorers in the tool output, the agent named Ivan Perišić as Croatia's scorer against Brazil (it was Bruno Petković) and the verifier passed it. Fixed at the source (the summary now lists goals and scorers); a name check against tool outputs is a candidate verifier upgrade. | Eval run 1 |
+| A18 | **A bank must be deterministic to be versioned.** A `GROUP BY` without `ORDER BY` changed which false-premise questions were sampled between builds. Queries are now ordered and candidate lists sorted; two builds are byte-identical. | Bank v1 vs v2 diff |
+| A19 | **Latency under eval concurrency is not chat latency.** Tool calls ran on the event loop, so a 5 s tournament ranking stalled all 8 questions in flight (P95 21.5 s). Tools now run in a worker thread, one at a time. Chat latency should be measured at concurrency 1. | Eval run 1 |
+
 ## 4. Process and environment
 
 | # | Finding | What we do now |
