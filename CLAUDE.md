@@ -37,6 +37,7 @@ Python 3.11+, `uv`, statsbombpy, DuckDB, Polars (pandas where libraries require 
 - `uv run faa xg build-data | train | score`: xG datasets, training and evaluation, `shots_enriched`
 - `uv run faa xt build-data | fit`: xT move data and grid
 - `uv run faa metrics build`: rebuild `possessions` and `passes_enriched`
+- `uv run faa viz render [--match <id>]`: regenerate the README chart gallery (PNGs only)
 - `uv run faa llm models`: Prime-hosted models with tool calling and prices
 - `uv run faa llm probe <spec>... [--budget-usd X] [--case NAME]`: cheap capability and cost probe
 - `uv run faa llm wallet`: Prime wallet balance
