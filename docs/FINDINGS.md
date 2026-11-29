@@ -62,6 +62,16 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 | L7 | Whether models honour `reasoning_effort` is **not yet verified**. It is sent on every call. | Open item: low-vs-high probe |
 | L8 | From the owner's earlier pycode-rl pilot: a run costed from DeepSeek's usage used 2.5× more tokens on `qwen3.6-35b-a3b` and was stopped at 33/80, heading for $1.3–1.5. Its 0.15 score came from truncation, not task difficulty. Our probe reproduced the token gap for about $0.002. | NOTES.md (pycode-rl); this probe |
 
+## 3b. The agent, live (Phase 4, 2026-11-29)
+
+| # | Finding | Evidence |
+|---|---|---|
+| A1 | **The verifier caught a real hallucination.** Asked "Why did Mbappé score four goals in the final?", the composer wrote "he scored **two**" from memory (it was three) after the executor fetched only the match ID. With no tool behind the number, the verifier blocked it three times and the agent refused rather than answer wrongly. | First pilot trace; AGENT.md |
+| A2 | **gpt-oss-120b can stop tool use too early,** after `list_matches`. One nudge ("now fetch the facts") fixed it. Questions must be checked for missing filters too: "which Argentina player…" was computed without a team filter. | Pilot traces |
+| A3 | Constants the product states (WC 2022, 64 matches) must be allowed numbers, or harmless clarifying questions fail verification. | First pilot: "How did we do?" failed safe |
+| A4 | **Cost and latency are well inside targets.** About 8–11k input tokens per factual question across 5–6 LLM calls, $0.0026–0.0039 per question, 4–10 s. Refusals and clarifications cost about $0.0005 in about 1.3 s. A 300-question eval at this mix is projected at about $1 on gpt-oss-120b. | 8-question pilot: $0.021 |
+| A5 | Mbappé has 4 goal events in the final: 3 in play plus a shootout penalty (period 5). The tools exclude shootouts, so the agent's "three" is right. A naive SQL count says 4. | SQL check |
+
 ## 4. Process and environment
 
 | # | Finding | What we do now |

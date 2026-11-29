@@ -213,5 +213,20 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   - **Tests and eval runs:** **in-process** calls into `faa.tools.registry.call_tool`. These are faster, with no subprocess, and make the 300+ question eval runs cheaper to orchestrate.
 - **Why both are safe:** both backends use the same registry, so validation, name resolution, provenance and size caps are identical. An integration test runs the agent through the MCP backend too.
 
+## ADR-021: Agent design
+- **Date:** 2026-11-29 · **Phase:** 4 · **Status:** Accepted
+- **Graph:** LangGraph: planner → executor (at most 6 tool rounds) → composer → verifier. Out-of-scope and ambiguous questions skip the executor. Details: AGENT.md.
+- **The verifier is deterministic code, not an LLM judge.**
+  - **Supported numbers:** a number in the answer is supported only if it matches a number in the tool results, the question or the fixed product scope (2022, 64 matches), at the answer's own precision.
+  - **Rounding vs arithmetic:** display rounding is allowed; arithmetic is not.
+  - **Formats:** a tool `minute` also supports minute + 1 (the match clock). Ordinals and the number words two to twenty and "twice" are checked. Event UUIDs are ignored.
+  - **Failure:** up to 2 retries with feedback, then a fail-safe "I couldn't verify…" answer.
+- **Evidence is attached by code** from the tool results (tool, parameters, event IDs, charts), never written by the LLM.
+- **The LLM sees results without the long event-ID lists** (`n_event_ids` stays), capped at 6,000 characters per result. This saves tokens, and the code keeps the IDs for evidence.
+- **Executor nudge:** if the executor stops after only discovery tools on a question that needs facts, it gets one reminder to fetch them. The first pilot showed gpt-oss-120b stopping after `list_matches`.
+- **Model:** `prime:openai/gpt-oss-120b` (ADR-008), `temperature=0`, `reasoning_effort=low`.
+- **Pilot:** 8 sample questions, all verified first time, $0.021 in total, 1–10 s each.
+- **Phase 4 "Done when":** met. The agent answers sample questions with evidence, and `test_verifier_blocks_injected_wrong_number_then_accepts_fix` shows the verifier blocking a wrong number. In the live pilot it also blocked a real hallucination.
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
