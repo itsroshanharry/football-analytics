@@ -193,6 +193,7 @@ class AgentAnswer:
     latency_s: float
     tool_errors: list[str] = field(default_factory=list)
     nudges: list[str] = field(default_factory=list)  # executor nudges sent (discovery, filters)
+    truncated_calls: int = 0  # LLM calls cut off at max_tokens (never scored as normal)
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -409,6 +410,7 @@ class Agent:
             latency_s=round(time.perf_counter() - started, 2),
             tool_errors=[f"{r.name}: {r.error}" for r in results if not r.ok],
             nudges=list(s.get("nudges", [])),
+            truncated_calls=sum(r.truncated for r in self._responses),
         )
         if self.recorder is not None:
             self.recorder.write(

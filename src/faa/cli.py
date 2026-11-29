@@ -7,6 +7,7 @@ import typer
 from faa import __version__
 from faa.agent.cli import ask as ask_command
 from faa.config import WC2022_COMPETITION_ID, WC2022_EXPECTED_MATCHES, WC2022_SEASON_ID
+from faa.evals.cli import app as eval_app
 from faa.llm.cli import app as llm_app
 from faa.metrics.cli import app as metrics_app
 from faa.models.xg.cli import app as xg_app
@@ -22,6 +23,7 @@ app.add_typer(xg_app, name="xg")
 app.add_typer(xt_app, name="xt")
 app.add_typer(tools_app, name="tools")
 app.add_typer(viz_app, name="viz")
+app.add_typer(eval_app, name="eval")
 
 
 @app.callback()
