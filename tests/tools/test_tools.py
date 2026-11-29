@@ -43,6 +43,7 @@ def test_match_summary(ctx: ToolContext) -> None:
     assert r["stats"]["Northland"]["shots"] == 1
     assert r["stats"]["Northland"]["xg"] == 0.3
     assert r["stats"]["Southland"]["shots"] == 0
+    assert r["goals"] == [] and r["scorers"] == {}  # the fixture shot is not a goal
     assert r["lineups"]["Northland"]["starting_xi"][0]["player"] == "Player 10"
     assert "1001-ev-0001" in out["provenance"]["event_ids"]
 

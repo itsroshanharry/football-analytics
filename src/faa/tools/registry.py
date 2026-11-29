@@ -320,6 +320,36 @@ def list_matches(ctx: ToolContext, p: ListMatchesIn) -> ToolOutput:
     )
 
 
+GOALS_SQL = """
+    SELECT e.id, e.minute, e.type, e.team, coalesce(l.nickname, e.player) AS player,
+           json_extract_string(e.details, '$.shot.type.name') AS kind
+    FROM events e
+    LEFT JOIN lineups l ON l.match_id = e.match_id AND l.player_id = e.player_id
+    WHERE e.match_id = ? AND e.period < 5
+      AND ((e.type = 'Shot' AND e.outcome = 'Goal') OR e.type = 'Own Goal Against')
+    ORDER BY e.index
+"""
+
+
+def _goals(
+    ctx: ToolContext, match_id: int, teams: list[str]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Goals in normal and extra time (shootouts excluded), with scorer and minute. An own
+    goal is credited to the other team and flagged."""
+    goals, ids = [], []
+    for eid, minute, typ, team, player, kind in ctx.db.con.execute(
+        GOALS_SQL, [match_id]
+    ).fetchall():
+        own = typ == "Own Goal Against"
+        credited = next((t for t in teams if t != team), team) if own else team
+        goals.append(
+            {"minute": minute, "team": credited, "player": player,
+             "kind": "Own goal" if own else (kind or "Open Play")}
+        )  # fmt: skip
+        ids.append(str(eid))
+    return goals, ids
+
+
 def get_match_summary(ctx: ToolContext, p: MatchSummaryIn) -> ToolOutput:
     m = ctx.match(p.match_id)
     ev = ctx.events(p.match_id)
@@ -337,6 +367,12 @@ def get_match_summary(ctx: ToolContext, p: MatchSummaryIn) -> ToolOutput:
         team: {name: r.values.get(team) for name, r in parts.items()}
         for team in (m["home_team"], m["away_team"])
     }
+    goals, goal_ids = _goals(ctx, p.match_id, [m["home_team"], m["away_team"]])
+    scorers: dict[str, dict[str, int]] = {}
+    for g in goals:
+        if g["kind"] != "Own goal":
+            by_team = scorers.setdefault(g["team"], {})
+            by_team[g["player"]] = by_team.get(g["player"], 0) + 1
     lineup_rows = ctx.db.con.execute(
         "SELECT team, coalesce(nickname, player) AS name, jersey_number, started, played, "
         "positions "
@@ -360,12 +396,14 @@ def get_match_summary(ctx: ToolContext, p: MatchSummaryIn) -> ToolOutput:
         "away_team": m["away_team"],
         "score": {m["home_team"]: m["home_score"], m["away_team"]: m["away_score"]},
         "score_note": "Excludes any penalty shootout.",
+        "goals": goals,
+        "scorers": scorers,
         "stadium": m["stadium"],
         "referee": m["referee"],
         "stats": stats,
         "lineups": lineups,
     }
-    ids = parts["shots"].event_ids + parts["goals"].event_ids
+    ids = parts["shots"].event_ids + parts["goals"].event_ids + goal_ids
     return ToolOutput(
         {
             "result": _jsonable(result),
@@ -725,8 +763,9 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             "get_match_summary",
-            "Score, stage, lineups (common names) and headline stats (shots, on target, goals, "
-            "our xG and StatsBomb xG, possession, pass completion) for one match.",
+            "Score, goals (scorer, minute, penalty or own goal), scorers per team, stage, "
+            "lineups (common names) and headline stats (shots, on target, goals, our xG and "
+            "StatsBomb xG, possession, pass completion) for one match.",
             MatchSummaryIn,
             get_match_summary,
         ),
