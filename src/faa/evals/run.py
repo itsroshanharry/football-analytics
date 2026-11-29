@@ -29,8 +29,7 @@ from faa.evals.score import Scored, score_one
 from faa.llm.base import LLMClient
 from faa.llm.metered import CostMeter, JsonlRecorder, MeteredClient
 from faa.llm.types import BudgetExceededError
-from faa.tools.context import ToolContext, ToolError
-from faa.tools.registry import call_tool
+from faa.tools.context import ToolContext
 
 
 def prompt_versions() -> dict[str, str]:
@@ -51,15 +50,15 @@ def git_sha() -> str | None:
     return r.stdout.strip() or None
 
 
-def unsupported_in_final(ctx: ToolContext, question: str, answer: dict[str, Any]) -> int:
+async def unsupported_in_final(tools: InProcessTools, question: str, answer: dict[str, Any]) -> int:
     """Re-run the answer's tool calls (deterministic) and count final-answer numbers that
-    none of them supports. The verifier already blocks these, so this should be 0."""
+    none of them supports. The verifier already blocks these, so this should be 0. Goes
+    through the same backend (and its lock) as the agent's own calls."""
     outputs = []
     for e in answer.get("evidence", []):
-        try:
-            outputs.append(call_tool(ctx, e["tool"], e["arguments"]).data)
-        except ToolError:
-            continue
+        r = await tools.call(e["tool"], e["arguments"])
+        if r.ok:
+            outputs.append(r.data)
     texts = [str(answer.get("answer", ""))] + [
         str(k.get("value", "")) for k in answer.get("key_numbers", [])
     ]
@@ -132,7 +131,9 @@ async def run_bank(
                     stopped = True
                     answer = {"status": "budget_exhausted", "answer": str(e)}
             unsupported = (
-                unsupported_in_final(ctx, q.question, answer) if answer.get("evidence") else 0
+                await unsupported_in_final(tools, q.question, answer)
+                if answer.get("evidence")
+                else 0
             )
             results.write(
                 {"event": "answer", "id": q.id, "answer": answer, "unsupported_final": unsupported}

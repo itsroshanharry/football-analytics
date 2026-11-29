@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 import time
@@ -57,6 +58,7 @@ class InProcessTools:
 
     ctx: Any  # faa.tools.context.ToolContext
     _specs: list[ToolSpec] = field(default_factory=registry_specs)
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def specs(self) -> list[ToolSpec]:
         return self._specs
@@ -67,7 +69,10 @@ class InProcessTools:
 
         started = time.perf_counter()
         try:
-            out = call_tool(self.ctx, name, arguments)
+            # In a worker thread, so a slow tool (a 64-match ranking) doesn't stall other
+            # questions' LLM calls; one tool at a time, since the DuckDB connection is shared.
+            async with self._lock:
+                out = await asyncio.to_thread(call_tool, self.ctx, name, arguments)
         except ToolError as e:
             return ToolResult(name, arguments, None, str(e), time.perf_counter() - started)
         image = out.data.get("result", {}).get("image_ref")
