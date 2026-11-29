@@ -39,7 +39,7 @@ uv run faa eval baseline <results.jsonl>       # record the run as evals/results
 
 ## LLM judge (ADR-027)
 
-Code is the scorer. The judge (`FAA_LLM_JUDGE_MODEL`, default `prime:anthropic/claude-sonnet-5.5`) only re-checks **disputed misses**: answers whose *only* failed check is the wording-sensitive entity check ("France were out-pressed by Argentina"). It gets the question, the code's ground truth (authoritative) and the answer.
+Code is the scorer. The judge (`FAA_LLM_JUDGE_MODEL`, default `prime:google/gemini-2.5-flash`) only re-checks **disputed misses**: answers whose *only* failed check is the wording-sensitive entity check ("France were out-pressed by Argentina"). It gets the question, the code's ground truth (authoritative) and the answer.
 - It can turn a disputed miss into a pass, never a pass into a miss. Every overturn is listed for a human to read, and counted as `judge_overturned`.
 - `--quality` also grades every answered question 1–5 (direct, clear, coach-friendly), reported as `quality_mean`; it never changes correctness.
 - Verdicts are cached in `<results>.judge.jsonl` by question and answer text, so re-scoring never pays twice. `faa eval run` judges disputed misses automatically (`--no-judge` to skip; `--judge-budget-usd`, default $0.10).
