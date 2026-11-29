@@ -180,3 +180,13 @@ def test_provider_error_is_recorded_not_raised(ctx: ToolContext) -> None:
     a = _ask(Agent(RateLimited([]), InProcessTools(ctx)))
     assert a.status == "provider_error" and not a.verified
     assert "not an answer" in a.answer and "rate limited" in a.answer
+
+
+def test_roles_can_use_different_models(ctx: ToolContext) -> None:
+    planner = ScriptedLLMClient([PLAN], model="small")
+    executor = ScriptedLLMClient([tools(SHOTS), text("done")], model="big")
+    composer = ScriptedLLMClient([answer("Northland had 1 shot.", "1")], model="mid")
+    agent = Agent(executor, InProcessTools(ctx), planner_llm=planner, composer_llm=composer)
+    a = _ask(agent)
+    assert a.verified
+    assert (len(planner.calls), len(executor.calls), len(composer.calls)) == (1, 2, 1)

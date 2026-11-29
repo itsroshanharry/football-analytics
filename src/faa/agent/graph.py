@@ -156,8 +156,17 @@ class Agent:
         max_tool_rounds: int = 6,
         max_retries: int = 2,
         recorder: Any = None,  # faa.llm.metered.JsonlRecorder for run traces
+        planner_llm: LLMClient | MeteredClient | None = None,
+        composer_llm: LLMClient | MeteredClient | None = None,
     ) -> None:
+        """`llm` runs the executor (the hardest, tool-using role). The planner and composer
+        default to the same model, or take their own (ADR-022)."""
         self.llm, self.tools = llm, tools
+        self.role_llm = {
+            "planner": planner_llm or llm,
+            "executor": llm,
+            "composer": composer_llm or llm,
+        }
         self.max_tool_rounds, self.max_retries = max_tool_rounds, max_retries
         self.recorder = recorder
         self.prompts = {n: load_prompt(n) for n in ("planner", "executor", "composer")}
@@ -166,8 +175,8 @@ class Agent:
 
     # --- LLM helper -------------------------------------------------------------------
 
-    async def _llm(self, messages: list[Message], **kwargs: Any) -> LLMResponse:
-        r = await self.llm.acomplete(messages, **kwargs)
+    async def _llm(self, role: str, messages: list[Message], **kwargs: Any) -> LLMResponse:
+        r = await self.role_llm[role].acomplete(messages, **kwargs)
         self._responses.append(r)
         return r
 
@@ -175,6 +184,7 @@ class Agent:
 
     async def plan(self, s: State) -> State:
         r = await self._llm(
+            "planner",
             [Message("user", s["question"])],
             system=self.prompts["planner"],
             json_schema=PLAN_SCHEMA,
@@ -201,7 +211,7 @@ class Agent:
         nudged = False
         for _ in range(self.max_tool_rounds):
             r = await self._llm(
-                messages, system=self.prompts["executor"], tools=specs, max_tokens=4096
+                "executor", messages, system=self.prompts["executor"], tools=specs, max_tokens=4096
             )
             messages.append(r.to_message())
             if not r.tool_calls:
@@ -245,6 +255,7 @@ class Agent:
         if s.get("reports") and not s["reports"][-1].ok:
             parts.append(f"Your previous draft was rejected. {s['reports'][-1].feedback()}")
         r = await self._llm(
+            "composer",
             [Message("user", [TextPart("\n\n".join(parts))])],
             system=self.prompts["composer"],
             json_schema=ANSWER_SCHEMA,
@@ -345,6 +356,7 @@ class Agent:
                 {
                     "event": "agent_run",
                     "model": f"{self.llm.provider}:{self.llm.model}",
+                    "models": {k: f"{v.provider}:{v.model}" for k, v in self.role_llm.items()},
                     **answer.as_dict(),
                     "tool_calls": [
                         {

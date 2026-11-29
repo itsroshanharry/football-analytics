@@ -32,7 +32,13 @@ def _print(a: AgentAnswer) -> None:
 
 
 async def run_questions(
-    questions: list[str], *, backend: str, model: str | None, budget_usd: float
+    questions: list[str],
+    *,
+    backend: str,
+    model: str | None,
+    budget_usd: float,
+    planner_model: str | None = None,
+    composer_model: str | None = None,
 ) -> list[AgentAnswer]:
     from faa.agent.graph import Agent
     from faa.agent.tool_backend import InProcessTools, MCPTools
@@ -45,13 +51,18 @@ async def run_questions(
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     calls = JsonlRecorder(s.logs_dir / "agent" / f"llm-calls-{stamp}.jsonl")
     runs = JsonlRecorder(s.logs_dir / "agent" / f"runs-{stamp}.jsonl")
-    llm = MeteredClient(
-        get_llm_client(model, settings=s), CostMeter(budget_usd), calls, s.llm_max_concurrency
-    )
+    meter = CostMeter(budget_usd)  # one budget across every role
+
+    def metered(spec: str | None) -> MeteredClient:
+        return MeteredClient(get_llm_client(spec, settings=s), meter, calls, s.llm_max_concurrency)
+
+    llm = metered(model)
+    planner = metered(planner_model or s.llm_planner_model or model)
+    composer = metered(composer_model or s.llm_composer_model or model)
     answers: list[AgentAnswer] = []
 
     async def ask_all(tools: Any) -> None:
-        agent = Agent(llm, tools, recorder=runs)
+        agent = Agent(llm, tools, recorder=runs, planner_llm=planner, composer_llm=composer)
         for q in questions:
             answers.append(await agent.ask(q))
 
@@ -74,12 +85,21 @@ def ask(
     ),
     budget_usd: float = typer.Option(0.10, help="Hard cap on measured spend for this command"),
     as_json: bool = typer.Option(False, "--json", help="Print answers as JSON"),
+    planner_model: str | None = typer.Option(None, help="Planner model spec (default: --model)"),
+    composer_model: str | None = typer.Option(None, help="Composer model spec (default: --model)"),
 ) -> None:
     """Ask the analyst agent about the 2022 World Cup."""
     if backend not in ("mcp", "inprocess"):
         raise typer.BadParameter("backend must be mcp or inprocess")
     answers = asyncio.run(
-        run_questions(question, backend=backend, model=model, budget_usd=budget_usd)
+        run_questions(
+            question,
+            backend=backend,
+            model=model,
+            budget_usd=budget_usd,
+            planner_model=planner_model,
+            composer_model=composer_model,
+        )
     )
     for a in answers:
         if as_json:
