@@ -71,3 +71,15 @@ def test_xt_added_by_player_and_filters() -> None:
 def test_no_moves() -> None:
     r = xt_added(frame(_events()), EventFilter(minute_from=50), _fit())
     assert r.values == {} and r.details["moves"] == 0
+
+
+def test_passes_enriched() -> None:
+    from faa.metrics.derived import passes_enriched
+
+    out = passes_enriched(frame(_events()), _fit()).sort("id")
+    assert out["id"].to_list() == ["ev-0001", "ev-0002", "ev-0004", "ev-0005"]  # passes only
+    assert out["completed"].to_list() == [True, True, False, True]
+    assert out["xt_added"].to_list()[:2] == pytest.approx([0.25, -0.25], abs=1e-6)
+    assert out["xt_added"].to_list()[2:] == [None, None]  # failed pass, corner
+    assert out["into_final_third"].to_list() == [True, False, False, False]
+    assert out["into_box"].to_list() == [False, False, False, True]  # the corner lands in the box
