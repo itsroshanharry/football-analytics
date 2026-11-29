@@ -24,6 +24,7 @@ from langgraph.graph import END, START, StateGraph
 from faa.agent.tool_backend import ToolBackend, ToolResult
 from faa.agent.verifier import VerifierReport, verify
 from faa.llm.base import LLMClient
+from faa.llm.metered import MeteredClient
 from faa.llm.types import LLMResponse, Message, TextPart, ToolCall
 from faa.llm.types import ToolResult as LLMToolResult
 
@@ -140,7 +141,7 @@ class AgentAnswer:
 class Agent:
     def __init__(
         self,
-        llm: LLMClient,
+        llm: LLMClient | MeteredClient,
         tools: ToolBackend,
         *,
         max_tool_rounds: int = 6,
