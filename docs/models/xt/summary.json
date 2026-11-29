@@ -1,0 +1,10 @@
+{
+  "matches": 250,
+  "moves": 416397,
+  "successful_moves": 377100,
+  "shots": 5802,
+  "goals": 504,
+  "iterations": 81,
+  "max_xt": 0.2544094855814994,
+  "min_xt": 0.0016755537692292853
+}

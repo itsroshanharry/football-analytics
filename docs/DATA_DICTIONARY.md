@@ -72,8 +72,22 @@ One row per WC 2022 shot, excluding shootouts: 1,453 rows.
 - **Features:** every feature in `faa.models.xg.features`. These include `distance`, `angle`, `body_part`, `shot_type`, `technique`, `play_pattern`, `assist_type`, `assist_length`, the situation flags and the `ff_*` freeze-frame features.
 - **Frame:** coordinates are in the shooting team's frame (attacking x=120).
 
-### Derived tables (to come)
-`possessions` and `passes_enriched` (Phase 2, when the metrics need them; ADR-013).
+### `possessions` (derived; rebuilt by `uv run faa metrics build`)
+One row per (`match_id`, `possession`): 11,080 rows.
+- **Who and when:** `team`, `team_id`, `period`, `start_minute`, `start_seconds`, `end_seconds`, `play_pattern`, `n_events`, `first_event_id`.
+- **Start:** `start_x`, `start_y`, `start_type` and `start_event_id`, from the first event by the team in possession, in its frame.
+- **Outcome:** `shots`, `goals`, `xg` (our model).
+- **Caution:** quick win-backs stay inside one StatsBomb possession (FINDINGS D11), so don't count turnovers from this table.
+
+### `passes_enriched` (derived; rebuilt by `uv run faa metrics build`)
+One row per pass (shootouts excluded): 68,515 rows.
+- **The pass:** `id`, `match_id`, `period`, `minute`, `second`, `possession`, `team`, `player`, `pass_recipient`, `pass_type` (null = open play), `pass_height`, `pass_length`, `pass_cross`, `location_x`, `location_y`, `end_x`, `end_y`, `outcome`, `under_pressure`.
+- **Derived flags:** `completed`; `into_final_third` and `into_box` (completed passes only); `progressive` (ends ≥ 25% closer to goal).
+- **Threat:** `xt_added` (completed open-play passes only, else null).
+
+### Events-frame extras (from `AnalystDB.events`, not stored)
+- `xg`: our model's xG, on shots.
+- `player_nickname`: the common name, from `lineups.nickname`.
 
 ## xG datasets (`data/xg/`, not in DuckDB)
 - `train_shots/<competition_id>_<season_id>.parquet`: shot contexts for 79 competition-seasons (every open-data competition except WC 2022). That is 99,411 shots from 3,897 matches, 65,125 of them men's. Each row holds the raw shot, key pass, previous events and 360 frame as JSON.
