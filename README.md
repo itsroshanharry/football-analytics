@@ -2,7 +2,7 @@
 
 An AI analyst assistant for a football club's analysis department. It ingests StatsBomb open event data, computes metrics with tested code and self-trained models (xG, xT, pressing, pass networks, set pieces), generates a post-match report automatically, and answers follow-up questions through an LLM agent that returns charts and cites the events behind every claim.
 
-> **Status:** Phase 1 complete: WC 2022 data layer, and an xG model on par with StatsBomb's xG on the held-out World Cup (see the [model card](docs/models/xg/MODEL_CARD.md)). Everything learned so far: [docs/FINDINGS.md](docs/FINDINGS.md). LLM layer is provider-agnostic (Prime Inference by default; Anthropic, OpenAI, Groq, and any OpenAI-compatible server). See [docs/PLAN.md](docs/PLAN.md), [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/LLM_PROVIDERS.md](docs/LLM_PROVIDERS.md).
+> **Status:** Phase 2 complete: tested metrics (basic stats, pressing, pass networks, xT, set pieces) and six charts that return image + data. Phase 1: WC 2022 data layer, and an xG model on par with StatsBomb's xG on the held-out World Cup (see the [model card](docs/models/xg/MODEL_CARD.md)). Everything learned so far: [docs/FINDINGS.md](docs/FINDINGS.md). LLM layer is provider-agnostic (Prime Inference by default; Anthropic, OpenAI, Groq, and any OpenAI-compatible server). See [docs/PLAN.md](docs/PLAN.md), [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/LLM_PROVIDERS.md](docs/LLM_PROVIDERS.md).
 
 ## The customer brief
 
