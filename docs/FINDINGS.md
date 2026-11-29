@@ -58,7 +58,7 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 | L3 | Token-hungry models are expensive in practice despite low list prices. | `qwen3.6-35b-a3b`: 1,030 tokens for one JSON label; 4.3× DeepSeek's output tokens |
 | L4 | **The no-invented-numbers check catches real hallucinations.** `ripple-65b` added "(a 1–1 draw)" from memory. The score was correct but did not come from a tool. | `grounded_answer` probe |
 | L5 | Probe fixtures must be fair and internally consistent. A missing lookup step and a 7-shot result listing 2 event IDs both caused false failures. DeepSeek correctly flagged the inconsistent provenance. | Probe reruns |
-| L6 | Agent traffic is input-heavy (tool definitions and results), so input price dominates. DeepSeek v4.1 flash is about 3.5× cheaper per eval question than gpt-oss-120b. | Projected 300-question run: ~$0.29 vs ~$1.00 |
+| L6 | Agent traffic is input-heavy (tool definitions and results), so input price dominates. ~~DeepSeek v4.1 flash is about 3.5× cheaper per eval question than gpt-oss-120b.~~ Corrected: that projection assumed equal token counts; see A10 and A14 for measured per-answer cost. | Projected 300-question run: ~$0.29 vs ~$1.00 (superseded) |
 | L7 | Whether models honour `reasoning_effort` is **not yet verified**. It is sent on every call. | Open item: low-vs-high probe |
 | L8 | From the owner's earlier pycode-rl pilot: a run costed from DeepSeek's usage used 2.5× more tokens on `qwen3.6-35b-a3b` and was stopped at 33/80, heading for $1.3–1.5. Its 0.15 score came from truncation, not task difficulty. Our probe reproduced the token gap for about $0.002. | NOTES.md (pycode-rl); this probe |
 
@@ -77,6 +77,12 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 | A8 | **The same model and prompt take different paths between runs** (temperature 0 notwithstanding): gpt-oss-120b went 8/8, then 6/8 on the same questions. Model and prompt decisions need eval *rates*, not single runs. | Two gpt-oss-120b pilots |
 | A9 | **Cost by role:** executor 71%, composer 19%, planner 10%. A cheaper planner can save at most about 10%. Executor input tokens (tool schemas resent each round) are the real lever. | Per-role split of the pilot |
 | A10 | **Per-token price is not cost per answer.** qwen3.8-27b is correct but costs 2× and is about 3× slower; gpt-oss-20b is 0.6× but half wrong; DeepSeek was unavailable. | Multi-model pilot |
+
+| A11 | **Claim-level checks catch what existence checks can't.** Replaying 96 previously verified answers through verifier v2 rejected 3: two reversed-PPDA answers ("France pressed more… 11.73 vs 9.77") and one false alarm (a goal minute written after "against Argentina"), which led to exempting minutes from attribution. | `replay_verifier.py` over all agent logs |
+| A12 | **Give models the reading, not just the number.** Tools now return `leader` (highest, lowest, `most_intense_press`), and `compare_metric` / `tournament_metric` return differences and pooled rankings. Both models answered the new cross-match and before/after questions correctly on first use. | 12-question validation |
+| A13 | **"Did the press drop?" is ambiguous.** Pressures rose after the 60th minute of the final (90 → 104; 135 → 144 per 90), while France's PPDA also rose (11.08 → 12.65, a less intense press). Both models picked pressure counts. A good answer gives both; evals should accept either with the metric named. `compare_metric` now adds `per_90` and a caution when windows differ by more than 10%. | Final, France, 0–60 vs 60+ |
+| A14 | **Cheapest is not weakest.** gpt-6-luna ($0.10 / $0.50 per M) matched or beat models costing 3–8× more per answer: 8/8, then 12/12 on the improved system, at about $0.002 per question. Per-answer cost, measured on the whole agent, is what counts (A10). | Whole-agent screen |
+| A15 | **"First half" means `period=1`, not minutes 0–45.** gpt-oss-120b used 0–45 and missed a first-half stoppage-time shot (6 instead of 7). | Morocco vs Portugal |
 
 ## 4. Process and environment
 

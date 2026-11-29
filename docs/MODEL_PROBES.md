@@ -4,6 +4,56 @@ Probes are run with `uv run faa llm probe` (see [LLM_PROVIDERS.md](LLM_PROVIDERS
 
 ---
 
+## 2026-11-29 (later): Catalogue sweep, probes and whole-agent screen
+
+**Catalogue.** `faa llm models --no-hosted-only` lists 113 tool-calling models: 24 hosted by Prime and 89 through Prime's gateway, including Claude (Haiku 4.5 to Fable 5.2), GPT-5/6 and Gemini.
+
+**Probes** (5 cases, $0.05 cap per batch, $0.06 in total):
+
+| Model (`prime:` …) | $/M in / out | Hard | Parallel | Mean latency | Cost, 5 cases | Notes |
+|---|---|---|---|---|---|---|
+| `openai/gpt-6-luna` | 0.10 / 0.50 | 4/4 | ➖ one call | 1.6 s | $0.00020 | Gateway |
+| `openai/gpt-5.6-luna` | 0.20 / 1.20 | 4/4 | ✅ | 1.6 s | $0.00048 | |
+| `openai/gpt-5.4-nano` | 0.20 / 1.25 | 4/4 | ✅ | 2.5 s | $0.00057 | |
+| `openai/gpt-5-mini` | 0.25 / 2.00 | 4/4 | ✅ | 3.2 s | $0.00129 | |
+| `google/gemini-2.5-flash` | 0.30 / 2.50 | 4/4 | ✅ | 1.5 s | $0.00153 | |
+| `google/gemini-3.8-flash` | 0.75 / 3.75 | 4/4 | ✅ | 1.7 s | $0.00183 | |
+| `google/gemini-3-flash-preview` | 0.50 / 3.00 | 4/4 | ✅ | 2.4 s | $0.00311 | 663 hidden tokens |
+| `deepseek/deepseek-v4-flash` | 0.44 / 1.32 | 4/4 | ✅ | 1.4 s | $0.00166 | |
+| `deepseek/deepseek-v4.1-flash-1017` | 0.044 / 0.70 | 4/4 | ✅ | **14.8 s** | $0.00033 | Served again, but slow |
+| `minimax/minimax-m3` | 0.30 / 1.20 | 4/4 | ✅ | 0.7 s | $0.00130 | |
+| `anthropic/claude-haiku-4.5` | 1.00 / 5.00 | 4/4 | ✅ | 9.6 s | $0.00724 | |
+| `anthropic/claude-sonnet-5.5` | 2.00 / 10.00 | 4/4 | ✅ | 1.4 s | $0.01106 | 18× gpt-oss-120b per probe |
+| `anthropic/claude-opus-5.5` | 4.00 / 20.00 | 4/4 | ✅ | 1.6 s | $0.02226 | 36× |
+| `moonshotai/kimi-k2.5` | 0.60 / 3.00 | 3/4 | ✅ | 0.7 s | $0.00125 | JSON wrapped in a code fence |
+| `z-ai/glm-4.7-flash` | 0.07 / 0.40 | 3/4 | ✅ | 11.4 s | $0.00114 | Router truncated: 2,048 hidden tokens |
+| `mistralai/mistral-small-2603` | 0.165 / 0.66 | 3/4 | ✅ | 1.4 s | $0.00075 | Called a tool instead of answering |
+
+**Whole-agent screen** (the 8 pilot questions; one model in every role; prompts v4; graded by reading each answer):
+
+| Model | Correct | Cost for 8 | Time per question | Misses |
+|---|---|---|---|---|
+| **`openai/gpt-6-luna`** | **8/8** | **$0.009** | 3.5–11.6 s | |
+| `openai/gpt-5.6-luna` | 8/8 | $0.021 | 3.3–15.1 s | |
+| `openai/gpt-oss-120b` | 8/8 | $0.024 | 1.3–10.4 s | |
+| `google/gemini-2.5-flash` | 8/8 | $0.042 | 3.5–14.8 s | |
+| `google/gemini-3.8-flash` | 8/8 | $0.072 | 3.7–23.5 s | |
+| `deepseek/deepseek-v4-flash` | 8/8 facts, 6/8 status | $0.067 | 3.4–27.3 s | Labelled two plain answers `premise_corrected` |
+| `openai/gpt-5.4-nano` | 6/8 | $0.027 | 3.7–34.4 s | Reversed PPDA; a different xG (2.76) than our model's 3.11 |
+| `openai/gpt-5-mini` | 6/8 | $0.040 | 6.5–24.9 s | Claimed a chart it never made; PPDA from the wrong filter |
+| `deepseek/deepseek-v4.1-flash-1017` | 2/8 | n/a | 20–95 s | 5 rate-limited, 1 failed safe |
+
+**Validation on the improved system** (12 questions: the 8 plus four needing the new tools; prompts planner v3, executor v5, composer v5; verifier v2):
+
+| Model | Correct | Cost for 12 | Time per question | Misses |
+|---|---|---|---|---|
+| **`openai/gpt-6-luna`** | **12/12** (one incomplete) | **$0.024** | 3.1–13.5 s | "Did France's press drop?" answered with pressure counts (90 → 104), not PPDA |
+| `openai/gpt-oss-120b` | 10/12 | $0.048 | 1.5–11.9 s | Refused the xT-by-player question (never set `by="player"`); "first half" as minutes 0–45, missing stoppage time (6 shots, not 7) |
+
+Both models used `compare_metric` and `tournament_metric` correctly on first use (Mexico 9.58 pooled PPDA; Messi 1.57 xT over 7 matches).
+
+**Mixed-model setups were not run.** The owner asked to decide from these results instead (ADR-024). Cost by role is planner about 8%, executor about 75% and composer about 17% on both models.
+
 ## 2026-11-29: Whole-agent comparison (8 sample questions, in-process tools)
 
 The same 8 questions as the AGENT.md pilot, run on the full agent with one model for every role. "Correct" means the answer is right on inspection, not just that it passed the verifier.

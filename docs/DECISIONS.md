@@ -229,7 +229,7 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Phase 4 "Done when":** met. The agent answers sample questions with evidence, and `test_verifier_blocks_injected_wrong_number_then_accepts_fix` shows the verifier blocking a wrong number. In the live pilot it also blocked a real hallucination.
 
 ## ADR-022: Per-role models, chosen by evals
-- **Date:** 2026-11-29 · **Phase:** 4 · **Status:** Accepted (model assignments provisional)
+- **Date:** 2026-11-29 · **Phase:** 4 · **Status:** Accepted; model assignments superseded by ADR-024
 - **Decision:** each agent role can use its own model. The executor uses `FAA_LLM_MODEL`; the planner and composer use `FAA_LLM_PLANNER_MODEL` and `FAA_LLM_COMPOSER_MODEL` (or the `--planner-model` / `--composer-model` flags), defaulting to the executor's model. All roles share one cost budget.
 - **For now, every role uses `prime:openai/gpt-oss-120b`.** Evidence from the 8-question pilot (MODEL_PROBES.md):
   - **gpt-oss-120b** was correct on 8/8 (and 6/8 on a rerun) at about $0.003 per question.
@@ -244,6 +244,32 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   The biggest saving is token-side: smaller tool schemas and fewer rounds, not a cheaper model.
 - **Selection rule:** Phase 5 runs the same eval subset across a few role combinations and picks by accuracy, hallucination rate, cost per question and P95 latency. Any run projected above $1 needs the owner's approval first.
 - **Corrects ADR-008's reasoning:** "DeepSeek is about 3.5× cheaper" assumed equal token counts. Measured cost per answer must come from that model's own runs.
+
+## ADR-023: Arithmetic tools and a claim-level verifier
+- **Date:** 2026-11-29 · **Phase:** 4 · **Status:** Accepted
+- **Context:** The agent couldn't answer "how much did it drop" or "across the tournament" without arithmetic, which the LLM may not do. The verifier only checked that a number existed somewhere in the tool results, so weak models passed it with misattributed numbers and reversed PPDA readings (FINDINGS A6).
+- **Decision:**
+  - **`compare_metric`:** a metric for two sides (windows, teams, players or matches), with `b_minus_a` and `pct_change` computed in code. For count metrics it also returns `window_minutes`, `per_90`, and a caution when the windows differ by more than 10%.
+  - **`tournament_metric`:** a metric over many matches, ranked. Ratios are pooled from counts (PPDA = Σ opponent passes / Σ defensive actions), not averaged. Results are memoised per (metric, filter, options).
+  - **`leader`** in `compute_metric`: highest, lowest and, for PPDA, `most_intense_press`.
+  - **Verifier v2:** coordinates are not facts; each number must belong to the team or player written next to it; "X pressed more" must match `most_intense_press`.
+  - **Filter coverage:** the planner lists the filters the question imposes; if no data call used one, the executor gets one nudge.
+  - All the arithmetic is in `faa.metrics.aggregate` (pure, hand-tested).
+- **Trade-off:** the attribution check uses a nearest-name heuristic, so it can reject a correct answer with unusual phrasing ("France conceded 3.11 xG"). The feedback tells the composer to write each value right after its owner. The replay over 96 logged answers found one such false alarm, which was fixed.
+
+## ADR-024: One model for every role: gpt-6-luna, with gpt-oss-120b as fallback
+- **Date:** 2026-11-29 · **Phase:** 4 · **Status:** Accepted (to be confirmed by Phase 5 eval rates)
+- **Decision:** the planner, executor and composer all use `prime:openai/gpt-6-luna`. `FAA_LLM_EVAL_MODEL` uses it too. If the gateway model is unserved or rate-limited, switch `FAA_LLM_MODEL` to `prime:openai/gpt-oss-120b`, which Prime hosts itself.
+- **Evidence** (MODEL_PROBES.md, 2026-11-29 later):
+  - 8/8 on the 8-question screen at $0.009, the cheapest of the nine models run.
+  - 12/12 on the improved system at $0.024 for 12 (about $0.002 per question), 3–14 s.
+  - gpt-oss-120b scored 8/8, then 10/12, at about 2× the cost.
+- **Why no per-role split (owner's call, from these results):**
+  - **Planner:** every model classified every question correctly, but at gpt-6-luna prices the planner costs about $0.0002 per question, so a cheaper planner saves nothing.
+  - **Executor:** the failures (wrong filter, phantom chart, refusing a supported question) were executor failures, and gpt-6-luna had none.
+  - **Composer:** its typical failure (reversed PPDA) is now caught by code (ADR-023). A Claude composer would cost about 15× the current whole-agent cost per question (Sonnet 5.5 probes at about 18× gpt-oss-120b) for no measured gain.
+- **Revisit** if Phase 5 shows role-specific failures, for example composer writing quality or executor misses on harder multi-step questions. Per-role models stay supported (ADR-022).
+- **Watch:** gpt-6-luna makes one tool call per turn (no parallel calls), so it takes more rounds; latency was still within the 15 s target. Gateway availability is a risk (DeepSeek v4.1 Flash was rate-limited on two days).
 
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
