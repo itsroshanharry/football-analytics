@@ -9,13 +9,19 @@ from __future__ import annotations
 
 import polars as pl
 
-from faa.metrics.core import EventFilter, MetricResult, apply_filter, enrich, ids, teams_of
-from faa.metrics.possessions import build_possessions
+from faa.metrics.core import (
+    EventFilter,
+    MetricResult,
+    apply_filter,
+    enrich,
+    ids,
+    teams_of,
+    without_team,
+)
 
 # Defensive actions for PPDA (after Trainor): tackles, interceptions, fouls, and
 # challenges (StatsBomb "Dribbled Past" is the defender's failed challenge).
 PPDA_ACTIONS = ("Interception", "Foul Committed", "Dribbled Past")
-OPEN_PLAY = ("Regular Play", "From Counter")
 COUNTERPRESS_WINDOW_S = 5.0
 HIGH_TURNOVER_MIN_X = 80.0  # within 40 units (~yards) of the opponent's goal
 
@@ -85,43 +91,83 @@ def pressures(events: pl.DataFrame, f: EventFilter) -> MetricResult:
     )
 
 
+# Event-based ball loss / regain definitions. StatsBomb only starts a new possession
+# once the other team establishes control, so quick win-backs stay inside one
+# possession; counting possessions would miss most of them (docs/FINDINGS.md D11).
+WON = ("Won", "Success In Play", "Success Out")
+
+
+def _losses(ev: pl.DataFrame) -> pl.DataFrame:
+    """Open-play ball losses: incomplete pass (not out of play), miscontrol,
+    dispossessed, failed dribble."""
+    return ev.filter(
+        ((pl.col("type") == "Pass") & (pl.col("outcome") == "Incomplete"))
+        | pl.col("type").is_in(["Miscontrol", "Dispossessed"])
+        | ((pl.col("type") == "Dribble") & (pl.col("outcome") == "Incomplete"))
+    )
+
+
+def _ball_wins(ev: pl.DataFrame) -> pl.DataFrame:
+    """Ball-winning actions: successful recoveries, won interceptions, won tackles."""
+    failed = pl.col("details").str.json_path_match("$.ball_recovery.recovery_failure") == "true"
+    return ev.filter(
+        ((pl.col("type") == "Ball Recovery") & ~failed.fill_null(False))
+        | ((pl.col("type") == "Interception") & pl.col("outcome").is_in(WON))
+        | (
+            (pl.col("type") == "Duel")
+            & (pl.col("duel_type") == "Tackle")
+            & pl.col("outcome").is_in(WON)
+        )
+    )
+
+
+def _back_on_ball(ev: pl.DataFrame) -> pl.DataFrame:
+    """Events showing a team has the ball again: a ball win, or an on-ball action."""
+    on_ball = ev.filter(
+        pl.col("type").is_in(["Pass", "Carry", "Shot", "Dribble"])
+        | ((pl.col("type") == "Ball Receipt*") & pl.col("outcome").is_null())
+    )
+    return pl.concat([_ball_wins(ev), on_ball])
+
+
 def counterpress_regains(
     events: pl.DataFrame, f: EventFilter, *, window_s: float = COUNTERPRESS_WINDOW_S
 ) -> MetricResult:
-    """Open-play ball losses after which the team won the ball back within `window_s`.
+    """Share of open-play ball losses the team won back within `window_s` seconds.
 
-    A loss is a possession of the team followed by an opponent possession that starts
-    in open play (not a restart). It is regained if the team's next possession starts
-    in the same period within `window_s` of the loss. Values = regain rate %; counts
-    are in `details`. The time filters apply to the moment of the loss.
+    For each loss (see `_losses`), find the team's next ball win or on-ball action
+    after it. It counts as regained if that comes in the same period within
+    `window_s`. Values = regain rate %; counts are in `details`.
     """
-    pos = build_possessions(events)
-    if f.match_id is not None:
-        pos = pos.filter(pl.col("match_id") == f.match_id)
-    pos = pos.sort("match_id", "possession").with_columns(
-        pl.col("team").shift(-1).over("match_id").alias("next_team"),
-        pl.col("play_pattern").shift(-1).over("match_id").alias("next_pattern"),
-        pl.col("start_seconds").shift(-1).over("match_id").alias("loss_seconds"),
-        pl.col("start_minute").shift(-1).over("match_id").alias("loss_minute"),
-        pl.col("period").shift(-1).over("match_id").alias("loss_period"),
-        pl.col("team").shift(-2).over("match_id").alias("then_team"),
-        pl.col("start_seconds").shift(-2).over("match_id").alias("then_seconds"),
-        pl.col("period").shift(-2).over("match_id").alias("then_period"),
-        pl.col("start_event_id").shift(-2).over("match_id").alias("regain_event_id"),
+    # Losses come from the filter window; regains may fall just after it.
+    whole = enrich(apply_filter(events, EventFilter(match_id=f.match_id))).sort("match_id", "index")
+    ev = apply_filter(whole, without_team(f))
+    losses = _losses(ev).select(
+        "match_id", "team", "index", "period", "period_seconds", "id", "minute"
     )
-    losses = pos.filter(
-        (pl.col("next_team") != pl.col("team")) & pl.col("next_pattern").is_in(OPEN_PLAY)
+    back = (
+        _back_on_ball(whole)
+        .select(
+            "match_id",
+            "team",
+            "index",
+            pl.col("period").alias("back_period"),
+            pl.col("period_seconds").alias("back_seconds"),
+            pl.col("id").alias("back_id"),
+        )
+        .sort("index")
     )
-    if f.period is not None:
-        losses = losses.filter(pl.col("loss_period") == f.period)
-    if f.minute_from is not None:
-        losses = losses.filter(pl.col("loss_minute") >= f.minute_from)
-    if f.minute_to is not None:
-        losses = losses.filter(pl.col("loss_minute") < f.minute_to)
-    regained = losses.filter(
-        (pl.col("then_team") == pl.col("team"))
-        & (pl.col("then_period") == pl.col("loss_period"))
-        & ((pl.col("then_seconds") - pl.col("loss_seconds")) <= window_s)
+    joined = losses.sort("index").join_asof(
+        back,
+        on="index",
+        by=["match_id", "team"],
+        strategy="forward",
+        allow_exact_matches=False,
+        check_sortedness=False,  # both sides are sorted by index above
+    )
+    regained = joined.filter(
+        (pl.col("back_period") == pl.col("period"))
+        & ((pl.col("back_seconds") - pl.col("period_seconds")) <= window_s)
     )
     teams = [f.team] if f.team else teams_of(events)
     n_loss = {t: losses.filter(pl.col("team") == t).height for t in teams}
@@ -129,50 +175,36 @@ def counterpress_regains(
     rate: dict[str, float | int | None] = {
         t: round(100 * n_reg[t] / n_loss[t], 1) if n_loss[t] else None for t in teams
     }
-    reg_ids = [
-        str(x) for x in regained.filter(pl.col("team").is_in(teams))["regain_event_id"].to_list()
-    ]
     return MetricResult(
         "counterpress_regains",
         rate,
         f"% of open-play losses regained within {window_s:g}s",
         {**f.as_dict(), "window_s": window_s},
-        reg_ids,
+        [str(x) for x in regained.filter(pl.col("team").is_in(teams))["back_id"].to_list()],
         {"losses": n_loss, "regains": n_reg},
     )
 
 
 def high_turnovers(events: pl.DataFrame, f: EventFilter) -> MetricResult:
-    """Open-play possessions a team starts within 40 units of the opponent's goal
-    (first own-team event at x >= 80, after an opponent possession). `details` holds
-    how many ended in a shot."""
-    pos = build_possessions(events)
-    if f.match_id is not None:
-        pos = pos.filter(pl.col("match_id") == f.match_id)
-    pos = pos.sort("match_id", "possession").with_columns(
-        pl.col("team").shift(1).over("match_id").alias("prev_team")
+    """Ball-winning actions (successful recoveries, won interceptions, won tackles) within
+    40 units of the opponent's goal (x >= 80). `details.ending_in_shot` counts those
+    followed by a shot from the same team in the same possession."""
+    ev = enrich(apply_filter(events, without_team(f)))
+    wins = _ball_wins(ev).filter(pl.col("location_x") >= HIGH_TURNOVER_MIN_X)
+    shots = ev.filter(pl.col("type") == "Shot").select(
+        "match_id", "possession", "team", pl.col("index").alias("shot_index")
     )
-    rows = pos.filter(
-        pl.col("play_pattern").is_in(OPEN_PLAY)
-        & (pl.col("prev_team") != pl.col("team"))
-        & (pl.col("start_x") >= HIGH_TURNOVER_MIN_X)
+    with_shot = (
+        wins.join(shots, on=["match_id", "possession", "team"], how="inner")
+        .filter(pl.col("shot_index") > pl.col("index"))
+        .unique("id")
     )
-    if f.period is not None:
-        rows = rows.filter(pl.col("period") == f.period)
-    if f.minute_from is not None:
-        rows = rows.filter(pl.col("start_minute") >= f.minute_from)
-    if f.minute_to is not None:
-        rows = rows.filter(pl.col("start_minute") < f.minute_to)
     teams = [f.team] if f.team else teams_of(events)
     return MetricResult(
         "high_turnovers",
-        {t: rows.filter(pl.col("team") == t).height for t in teams},
-        "possessions",
+        {t: wins.filter(pl.col("team") == t).height for t in teams},
+        "ball wins",
         f.as_dict(),
-        [str(x) for x in rows.filter(pl.col("team").is_in(teams))["start_event_id"].to_list()],
-        {
-            "ending_in_shot": {
-                t: rows.filter((pl.col("team") == t) & (pl.col("shots") > 0)).height for t in teams
-            }
-        },
+        ids(wins.filter(pl.col("team").is_in(teams))),
+        {"ending_in_shot": {t: with_shot.filter(pl.col("team") == t).height for t in teams}},
     )

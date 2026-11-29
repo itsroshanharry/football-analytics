@@ -11,13 +11,9 @@ t = seconds into period 1. N = Northland, S = Southland.
 | 5    | N    | 50 | Regular Play  | N pass x=30                                          |
 | 6    | S    | 70 | From Throw In | S pass x=20                                          |
 
-- Open-play losses: N loses at 10 (regained at 13: yes) and at 40 (next N at 50: no).
-  S loses at 13 (next S at 40: no) and at 50 (next S at 70: no). 5->6 is a throw-in,
-  so not a loss. N 1/2 = 50%, S 0/2 = 0%.
 - PPDA N: S passes at x<=72 = {30, 60, 20} = 3. N actions at x>=48 = {tackle 50,
   interception 85} = 2 (the foul at x=40 is outside the zone). 3/2 = 1.5.
 - PPDA S: S made no defensive action, so None.
-- High turnovers: possession 3 only (starts at x=85 after S), and it ended in a shot.
 """
 
 from typing import Any
@@ -103,9 +99,29 @@ def test_possessions(df) -> None:  # type: ignore[no-untyped-def]
     assert pos["start_seconds"].to_list() == [0, 10, 13, 40, 50, 70]
 
 
-def test_counterpress_regains(df) -> None:  # type: ignore[no-untyped-def]
-    r = pressing.counterpress_regains(df, EventFilter())
-    assert r.details["losses"] == {N: 2, S: 2}
+def test_counterpress_regains_event_based() -> None:
+    """Losses and regains, hand-computed (t = seconds, period 1):
+    N incomplete pass t=10 -> S pass t=11 -> N ball recovery t=13: regained (3 s).
+    N dispossessed t=30 -> S pass t=31 -> N pass t=40: not regained (10 s).
+    S miscontrol t=50 -> N interception t=52 -> S pass t=60: not regained (10 s).
+    N pass out of play t=70: not an open-play loss.
+    So N 1/2 = 50%, S 0/1 = 0%."""
+    incomplete = {"pass": {"outcome": {"name": "Incomplete"}}}
+    out = {"pass": {"outcome": {"name": "Out"}}}
+    evs = [
+        ev("Pass", HOME, 1, 10, 50, **incomplete),
+        ev("Pass", AWAY, 2, 11, 40, **{"pass": {}}),
+        ev("Ball Recovery", HOME, 3, 13, 60),
+        ev("Dispossessed", HOME, 3, 30, 70),
+        ev("Pass", AWAY, 4, 31, 50, **{"pass": {}}),
+        ev("Pass", HOME, 5, 40, 30, **{"pass": {}}),
+        ev("Miscontrol", AWAY, 6, 50, 40),
+        ev("Interception", HOME, 7, 52, 80, interception={"outcome": {"name": "Won"}}),
+        ev("Pass", AWAY, 8, 60, 20, **{"pass": {}}),
+        ev("Pass", HOME, 9, 70, 50, **out),
+    ]
+    r = pressing.counterpress_regains(frame(evs), EventFilter())
+    assert r.details["losses"] == {N: 2, S: 1}
     assert r.details["regains"] == {N: 1, S: 0}
     assert r.values == {N: 50.0, S: 0.0}
     assert len(r.event_ids) == 1
@@ -125,8 +141,15 @@ def test_pressures(df) -> None:  # type: ignore[no-untyped-def]
     assert r.details["counterpressures"] == {N: 1, S: 0}
 
 
-def test_high_turnovers(df) -> None:  # type: ignore[no-untyped-def]
-    r = pressing.high_turnovers(df, EventFilter())
+def test_high_turnovers_event_based(df) -> None:  # type: ignore[no-untyped-def]
+    """In the main fixture N's interception at x=85 has no recorded outcome, so it is not
+    a won ball. Add a won interception at x=85 in possession 3, followed by the shot."""
+    won = ev("Interception", HOME, 3, 14, 85, interception={"outcome": {"name": "Won"}})
+    events = _events()
+    events.insert(5, won)
+    r = pressing.high_turnovers(frame(events, {"shot-1": 0.2}), EventFilter())
     assert r.values == {N: 1, S: 0}
     assert r.details["ending_in_shot"] == {N: 1, S: 0}
-    assert pressing.high_turnovers(df, EventFilter(minute_from=1)).values == {N: 0, S: 0}
+    low = ev("Ball Recovery", AWAY, 6, 75, 30)  # S win at x=30: not high
+    r2 = pressing.high_turnovers(frame([*events, low], {"shot-1": 0.2}), EventFilter())
+    assert r2.values == {N: 1, S: 0}
