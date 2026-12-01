@@ -334,5 +334,14 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Kit colours:** `faa.teams.kit_colors(attack, defend)` (pure, tested over all 992 pairings) keeps the attacking team's home colour unless it vanishes on the grass (Mexico's green), switches the defending team to its alternate on a clash (Morocco v Portugal: both red), falls back to white bibs when neither kit clears the gap (Qatar v Croatia), and picks a keeper colour apart from both. The rule is an OKLab distance: at least 25 between teams and 12 from the pitch. Dark kits get a light halo on their pass lines.
 - **Report cache:** the summary is stored as `<id>.narrative.json` next to the cached page. When the page layout changes (`RENDER_VERSION`), a cached page is rebuilt from the data and the stored summary for free, instead of a new LLM call. The six existing cached pages were migrated by extracting their summaries.
 
+## ADR-032: Always-on public deployment; chat spend and rate limits
+- **Date:** 2026-12-01 · **Phase:** 8 · **Status:** Accepted
+- **Hosting:** Oracle Cloud Always Free (A1 Flex, 2 OCPUs, 12 GB, London) instead of a free PaaS tier, which sleeps and takes 30–60 s to wake. The account stays on the free tier (no Pay As You Go), so it cannot be billed; the cost is Oracle's idle-reclaim rule. Fallback: Hetzner (about €5 a month). Region: London, between India, Europe and the US; the LLM calls dominate latency anyway. PLAN.md §10 Q5 resolved.
+- **Domain:** `pitchbrief.online` for one year (₹137) as a stand-in until the owner picks a personal `.com`; moving takes one DNS record and one Caddy line. Cloudflare DNS (grey cloud first, so Caddy can get certificates; proxy later).
+- **Stack:** one Docker image (UI static export + FastAPI), Caddy for HTTPS, `docker compose` on the server. Code is deployed from `git archive HEAD`; data and keys are mounted, never in the image or git.
+- **Licence (ADR-003 §1.2.1):** the database lives only on our server. The API serves aggregates and the few event fields that back a claim; nothing is downloadable in bulk. AI-training crawlers are blocked in Cloudflare.
+- **Chat limits (owner's numbers):** $0.50 per visitor per UTC day and 10 questions per visitor per rolling hour, all configurable. Added on our side: a $2.00 site-wide daily cap (many visitors × $0.50 would otherwise be unbounded) and at most 10 questions running at once. Questions are reserved at the per-question cap ($0.05) and settled at measured cost, so parallel sockets can't exceed the limits; spend checks allow at most one question's overshoot. The Prime wallet is prepaid, the final backstop.
+- **Visitor identity:** a salted hash of the IP, taken from `CF-Connecting-IP` only when the request comes from Cloudflare's published ranges (Caddy `trusted_proxies`), else the socket address, so the header can't be spoofed to dodge limits.
+
 ## Open questions carried forward
-- **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
+- **PLAN.md §10 Q5 (deployment target):** resolved by ADR-032 (Oracle Always Free + Cloudflare).

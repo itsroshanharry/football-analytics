@@ -47,6 +47,7 @@ Python 3.11+, `uv`, statsbombpy, DuckDB, Polars (pandas where libraries require 
 - `uv run faa ingest --competition <id> --season <id>`: ingest data
 - `uv run faa report --match <id>`: generate post-match report
 - `uv run faa api serve`: API + UI on http://127.0.0.1:8000 (build the UI first: `cd frontend && npm install && npm run build`; see `docs/UI.md`)
+- `deploy/deploy.sh [--data]`: deploy the committed code (and data) to the public server (see `docs/DEPLOY.md`)
 - `uv run faa eval build | run [--subset N] [--dry-run] | score <results> | baseline <results>`: eval banks, runs and scoring (see `evals/README.md`)
 
 ## Working style
