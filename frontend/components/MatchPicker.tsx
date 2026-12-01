@@ -3,16 +3,18 @@
 // The match selector: a searchable listbox with flags, grouped by stage. A native
 // <select> can't show images, hence the custom control (keyboard: arrows, Enter, Esc).
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Match } from "@/lib/api";
 import { Fixture } from "@/components/Flag";
 
 const STAGES = ["Final", "3rd Place Final", "Semi-finals", "Quarter-finals", "Round of 16", "Group Stage"];
 type Row = { id: number | null; match: Match | null };
 
-export function MatchPicker({ matches, value, onChange }: {
-  matches: Match[]; value: number | null; onChange: (id: number | null) => void;
+export function MatchPicker({ matches, value, onChange, large = false }: {
+  matches: Match[]; value: number | null; onChange: (id: number | null) => void; large?: boolean;
 }) {
+  const uid = useId(); // two pickers can be on the page (chat and report)
+  const optId = (i: number) => `${uid}-opt-${i}`;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -47,7 +49,7 @@ export function MatchPicker({ matches, value, onChange }: {
   }, [open]);
   useEffect(() => { setActive(0); }, [query]);
   useEffect(() => {
-    document.getElementById(`match-opt-${active}`)?.scrollIntoView({ block: "nearest" });
+    document.getElementById(optId(active))?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
   function pick(r: Row | undefined) {
@@ -69,7 +71,7 @@ export function MatchPicker({ matches, value, onChange }: {
     n += 1;
     const i = n;
     return (
-      <li key={r.id ?? "all"} id={`match-opt-${i}`} role="option" aria-selected={r.id === value}
+      <li key={r.id ?? "all"} id={optId(i)} role="option" aria-selected={r.id === value}
         className={`picker-opt${i === active ? " active" : ""}${r.id === value ? " selected" : ""}`}
         onMouseEnter={() => setActive(i)} onMouseDown={(e) => { e.preventDefault(); pick(r); }}>
         {label}
@@ -78,15 +80,15 @@ export function MatchPicker({ matches, value, onChange }: {
   };
 
   return (
-    <div className="picker" ref={root}>
+    <div className={`picker${large ? " large" : ""}`} ref={root}>
       <button type="button" className="picker-button" aria-haspopup="listbox" aria-expanded={open}
         aria-label={current ? `Match: ${current.home_team} v ${current.away_team}` : "Match: all of FIFA World Cup 2022"}
         onClick={() => setOpen(!open)}>
         {current ? (
           <>
             <Fixture home={current.home_team} away={current.away_team}
-              homeScore={current.home_score} awayScore={current.away_score} />
-            <span className="meta">{current.stage}</span>
+              homeScore={current.home_score} awayScore={current.away_score} size={large ? 18 : 14} />
+            {!large && <span className="meta">{current.stage}</span>}
           </>
         ) : <span>All of FIFA World Cup 2022</span>}
         <span aria-hidden className="picker-caret">▾</span>
@@ -94,10 +96,10 @@ export function MatchPicker({ matches, value, onChange }: {
       {open && (
         <div className="picker-pop">
           <input ref={input} className="picker-search" placeholder="Search a team or stage…"
-            role="combobox" aria-expanded aria-controls="match-list" aria-autocomplete="list"
-            aria-activedescendant={`match-opt-${active}`}
+            role="combobox" aria-expanded aria-controls={`${uid}-list`} aria-autocomplete="list"
+            aria-activedescendant={optId(active)}
             value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={key} />
-          <ul id="match-list" role="listbox" aria-label="Matches" className="picker-list">
+          <ul id={`${uid}-list`} role="listbox" aria-label="Matches" className="picker-list">
             {!query.trim() && option({ id: null, match: null }, <span>All of FIFA World Cup 2022</span>)}
             {groups.map((g) => (
               <li key={g.stage} role="presentation">

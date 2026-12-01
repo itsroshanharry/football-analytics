@@ -77,7 +77,19 @@ function ReportFrame({ match }: { match: Match }) {
 export function ReportPanel({ matches, match, onPick }: {
   matches: Match[]; match: Match | null; onPick: (id: number | null) => void;
 }) {
-  if (match) return <ReportFrame key={match.match_id} match={match} />;
+  if (match) {
+    return (
+      <div className="report-view">
+        <div className="report-bar">
+          <MatchPicker matches={matches} value={match.match_id} onChange={onPick} />
+          <a className="link" href={reportUrl(match.match_id)} target="_blank" rel="noopener noreferrer">
+            Open in new tab ↗
+          </a>
+        </div>
+        <ReportFrame key={match.match_id} match={match} />
+      </div>
+    );
+  }
   const quick = matches.filter((m) => QUICK.includes(m.stage))
     .sort((a, b) => QUICK.indexOf(a.stage) - QUICK.indexOf(b.stage));
   return (
