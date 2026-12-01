@@ -39,7 +39,9 @@ services:
       - "443:443"
       - "443:443/udp"
     volumes:
-      - ./src/deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # A copy written in place by deploy.sh: a bind-mounted file that is replaced
+      # (new inode) leaves the container reading the old one.
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
 
