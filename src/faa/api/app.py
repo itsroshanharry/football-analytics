@@ -43,6 +43,9 @@ from faa.tools.context import MAX_GET_EVENTS, ToolContext, ToolError
 from faa.tools.registry import call_tool
 
 MAX_QUESTION_CHARS = 1000
+# Gap between a cached answer's replayed progress events: about 3-4 s for a typical
+# answer, so the move reads like a real run (live answers are paced by the agent).
+REPLAY_STEP_S = 0.4
 EVIDENCE_FIELDS = ("id", "match_id", "period", "minute", "second", "type", "team", "player",
                    "position", "outcome", "play_pattern")  # fmt: skip
 _CHART_NAME = re.compile(r"^[\w.-]+\.png$")
@@ -317,12 +320,12 @@ def create_app(
             return None
 
     async def _replay(ws: WebSocket, question: str, hit: dict[str, Any]) -> None:
-        """Send a cached answer: its recorded progress (so the UI's move still plays,
-        quickly), then the answer, marked as cached and free."""
+        """Send a cached answer: its recorded progress (so the UI's move still plays, at
+        REPLAY_STEP_S per step), then the answer, marked as cached and free."""
         started = time.perf_counter()
         for event in hit["events"]:
             await ws.send_json(event)
-            await asyncio.sleep(0.12)
+            await asyncio.sleep(REPLAY_STEP_S)
         answer = {**hit["answer"], "question": question, "cached": True,
                   "cached_at": hit["created"], "cost_usd": 0.0, "llm_calls": 0,
                   "latency_s": round(time.perf_counter() - started, 2)}  # fmt: skip
