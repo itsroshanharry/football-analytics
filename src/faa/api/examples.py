@@ -9,7 +9,8 @@ INTRO_MOMENT = "final-winning-penalty"
 
 EXAMPLES = [
     "Who pressed more intensely in the final, by PPDA?",
-    "Which team pressed most intensely across the whole World Cup?",
+    # Worded as in the eval bank: without "by PPDA" the agent ranked raw pressures.
+    "Which team pressed most intensely across the whole World Cup, by PPDA?",
     "Show me France's pass network in the final.",
     "Why did Mbappé score four goals in the final?",
 ]

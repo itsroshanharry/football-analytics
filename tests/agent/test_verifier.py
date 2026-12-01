@@ -150,3 +150,25 @@ def test_a_name_after_the_number_needs_for_or_by() -> None:
     ppda = {"result": {"values": {"Argentina": 9.77, "France": 11.73}}}
     assert verify(["PPDA was 9.77 for Argentina and 11.73 for France."], [ppda]).ok
     assert not verify(["PPDA was 11.73 for Argentina and 9.77 for France."], [ppda]).ok
+
+
+def test_false_alarms_from_the_cache_warm_up() -> None:
+    """Two verified-correct drafts were withheld: "1,085" read as 1 and 085, and the 90
+    in "per-90" read as a claim (2026-12-01)."""
+    window_a = {"values": {"France": 0.1733}, "per_90": {"France": 0.21}}
+    window_b = {"values": {"France": 2.0592}, "per_90": {"France": 3.71}}
+    tools = [
+        {"result": {"rows": [{"key": "Morocco", "value": 1085, "matches": 7}]}},
+        {"result": {"a": window_a, "b": window_b}},
+    ]
+    text = (
+        "Morocco recorded 1,085 pressures in 7 matches. France rose from 0.17 to 2.06; "
+        "per-90 rates 0.21 vs 3.71 (per 90 minutes, p90, xG/90)."
+    )
+    r = verify([text], tools)
+    assert r.ok, r.unsupported
+    assert verify(["Morocco recorded 1,086 pressures."], tools).unsupported == ["1,086"]
+    # A list without spaces is still two numbers, each checked.
+    assert verify(["Periods 5,6 had 7 matches."], tools).unsupported == ["5", "6"]
+    # A real 90 (not a unit) is still checked.
+    assert verify(["Morocco won 90 duels."], tools).unsupported == ["90"]

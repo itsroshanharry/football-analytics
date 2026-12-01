@@ -34,8 +34,13 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-# Digits, optionally an ordinal ("23rd"), not part of a longer token.
-_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(?:st|nd|rd|th)?(?![\w])")
+# Digits, optionally with thousands separators ("1,085") or an ordinal ("23rd"), not
+# part of a longer token.
+_NUMBER = re.compile(
+    r"(?<![\w.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:st|nd|rd|th)?(?![\w])"
+)
+# Rate units, not claims: the 90 in "per 90", "per-90", "p90", "/90".
+_PER_90 = re.compile(r"\bper[\s-]?90\b|\bp90\b|/\s?90\b", re.IGNORECASE)
 _UUID = re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", re.IGNORECASE)
 _WORDS = {
     "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
@@ -164,7 +169,12 @@ def text_numbers(text: str) -> list[tuple[str, Decimal]]:
 
 
 def _numbers_at(text: str) -> list[tuple[str, Decimal, int]]:
-    found = [(m.group(1), Decimal(m.group(1)), m.start()) for m in _NUMBER.finditer(text)]
+    # Mask rate units with same-length filler, so positions (for attribution) hold.
+    text = _PER_90.sub(lambda m: "_" * len(m.group()), text)
+    found = [
+        (m.group(1), Decimal(m.group(1).replace(",", "")), m.start())
+        for m in _NUMBER.finditer(text)
+    ]
     for m in _WORD.finditer(text):
         found.append((m.group(1), Decimal(_WORDS[m.group(1).lower()]), m.start()))
     return sorted(found, key=lambda t: t[2])
