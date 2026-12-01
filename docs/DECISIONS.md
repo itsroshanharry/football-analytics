@@ -31,7 +31,7 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   | §1.2.1 | Do not distribute, reproduce or provide the data to third parties. | `data/`, `*.duckdb` and `*.parquet` are git-ignored and blocked by a pre-commit hook. **Open issue for Phase 8:** a public demo must not offer the raw data for download, and the evidence view should show only the event fields needed to back a claim. Revisit before deploying. |
   | §1.2.2 | No commercial use of the data or of analysis derived from it. | Non-commercial portfolio project; stated in the README. |
   | §1.2.4 | Nothing defamatory or damaging to any person or organisation. | Agent prompts must stay factual. False-premise and evaluative answers cite evidence. |
-  | §2.2 / preamble | StatsBomb asks users to register at statsbomb.com/resource-centre. | **Owner action**, not yet done. |
+  | §2.2 / preamble | StatsBomb asks users to register at statsbomb.com/resource-centre. | Done by the owner, 2026-12-01 (before the public demo). |
   | Preamble | Analysis is not necessarily StatsBomb's opinion. | Disclaimer in the README. |
   | §7 | Data stays StatsBomb's property; no modifying or redistributing without consent. | Derived tables stay local; only code, metrics definitions and aggregate results are published. |
 - **Note:** The Media Pack page linked from the README (statsbomb.com/media-pack) was not checked. The logo was taken from the open-data repo itself. Swap it if the Media Pack has a preferred variant.

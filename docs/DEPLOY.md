@@ -62,6 +62,7 @@ Verified answers are cached by exact question text (`faa.api.answer_cache`, ADR-
 ## Server notes
 
 - **Verified 2026-12-01:** through Cloudflare every page and the chat WebSocket work; the app sees the visitor's real IP (Caddy's `client_ip`), not Cloudflare's; HTTPS straight to the server IP is refused. Plain HTTP on port 80 still answers with a redirect, which certificate renewal needs.
+- **Updates:** all packages updated and the kernel moved to 7.0.0-1017-oracle on 2026-12-01 (rebooted; containers and firewall rules come back on their own). `unattended-upgrades` installs security updates daily but does not reboot: when `/var/run/reboot-required` exists (a kernel or libc update), reboot by hand (`sudo reboot`, about a minute of downtime).
 - `deploy.sh` writes `/opt/faa/Caddyfile` in place and reloads Caddy: a bind-mounted single file that is replaced (new inode) leaves the container reading the old copy.
 
 - Oracle's Ubuntu image has its own `iptables` firewall that rejects everything but SSH, on top of the cloud security list. Ports 80 and 443 were opened in both and saved with `netfilter-persistent`.
