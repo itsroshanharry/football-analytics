@@ -13,7 +13,10 @@ call the tool registry directly: same code, no LLM.
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import re
+import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -102,6 +105,9 @@ def create_app(
         svc, mcp = _real_services()
         async with mcp:
             state["s"] = svc
+            # Build one client now, so the first question doesn't wait for the price
+            # catalogue (a network call cached per process).
+            await asyncio.to_thread(svc.llm_for_question)
             yield
 
     app = FastAPI(title="Football Analyst Agent", lifespan=lifespan)
@@ -115,16 +121,30 @@ def create_app(
     def svc() -> Services:
         return state["s"]
 
+    # Sync handlers run in a thread pool, and one DuckDB connection serves them all: a
+    # second concurrent query fails ("connection is busy"), so they take turns.
+    db_lock = threading.Lock()
+
+    def serialized(fn: Any) -> Any:
+        @functools.wraps(fn)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            with db_lock:
+                return fn(*args, **kwargs)
+
+        return wrapper
+
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "data": "StatsBomb open data, FIFA World Cup 2022"}
 
     @app.get("/api/matches")
+    @serialized
     def matches() -> dict[str, Any]:
         result: dict[str, Any] = call_tool(svc().ctx, "list_matches", {}).data["result"]
         return result
 
     @app.get("/api/matches/{match_id}")
+    @serialized
     def match(match_id: int) -> dict[str, Any]:
         try:
             out: dict[str, Any] = call_tool(
@@ -135,6 +155,7 @@ def create_app(
         return out
 
     @app.get("/api/report/{match_id}", response_class=HTMLResponse)
+    @serialized
     def report(match_id: int, refresh: bool = False) -> HTMLResponse:
         """The cached report if there is one (with its summary, if it was built with
         one), else a fresh one without the LLM summary (no cost)."""
@@ -153,6 +174,7 @@ def create_app(
         return HTMLResponse(html)
 
     @app.get("/api/evidence/{event_id}")
+    @serialized
     def evidence_one(event_id: str) -> dict[str, Any]:
         rows = _evidence_rows(svc().ctx, [event_id])
         if not rows:
@@ -160,8 +182,22 @@ def create_app(
         return rows[0]
 
     @app.post("/api/evidence")
+    @serialized
     def evidence_many(body: EvidenceIn) -> dict[str, Any]:
         return {"events": _evidence_rows(svc().ctx, body.event_ids) if body.event_ids else []}
+
+    moments_cache: list[dict[str, Any]] = []
+
+    @app.get("/api/moments")
+    @serialized
+    def moments() -> dict[str, Any]:
+        """Great moments replayed from the event data (build-up and positions), for the
+        intro and the moments reel. Resolved once, then cached."""
+        from faa.api.moments import MOMENTS, resolve
+
+        if not moments_cache:
+            moments_cache.extend(m for spec in MOMENTS if (m := resolve(svc().ctx, spec)))
+        return {"moments": moments_cache, "source": "Data: StatsBomb"}
 
     @app.get("/api/charts/{name}")
     def chart(name: str) -> FileResponse:
@@ -196,7 +232,8 @@ def create_app(
                            f"{m['home_team']} vs {m['away_team']}, {m['stage']}.]")  # fmt: skip
             except (ToolError, ValueError):
                 pass
-        llm = s.llm_for_question()
+        await ws.send_json({"type": "stage", "stage": "received"})
+        llm = await asyncio.to_thread(s.llm_for_question)
 
         async def forward(event: dict[str, Any]) -> None:
             await ws.send_json(event)

@@ -77,3 +77,13 @@ def test_chat_streams_progress_then_a_verified_answer(ctx: ToolContext, tmp_path
     assert answer["verified"] and answer["answer"] == "Northland had 1 shot."
     assert answer["question"] == "How many shots did Northland have?"  # context not echoed
     assert answer["evidence"][0]["tool"] == "compute_metric"
+
+
+def test_concurrent_requests_share_the_connection_safely(ctx: ToolContext, tmp_path: Path) -> None:
+    """Regression: parallel requests on one DuckDB connection raised "connection is busy"."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with _client(ctx, tmp_path) as c, ThreadPoolExecutor(8) as pool:
+        paths = ["/api/matches", "/api/moments", "/api/matches/1001"] * 6
+        codes = list(pool.map(lambda path: c.get(path).status_code, paths))
+    assert set(codes) == {200}
