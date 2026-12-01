@@ -319,5 +319,12 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Agent tools:** the agent uses the MCP client (ADR-020); read-only endpoints call the tool registry directly (no LLM).
 - **Budget:** $0.05 hard cap per question, the app model with fallbacks (ADR-025).
 
+## ADR-030: Football visuals replayed from the event data, not footage
+- **Date:** 2026-12-01 · **Phase:** 6 · **Status:** Accepted
+- **Context:** the owner wanted an opening like "Messi kissing and lifting the trophy". Broadcast footage and agency photos are copyrighted, a player's likeness is protected (an AI lookalike too), and FIFA protects the trophy, emblem and mascot as brand assets. The repo and demo are public.
+- **Decision:** every animation is drawn from StatsBomb coordinates: the final's winning penalty as the intro, seven moments as replays, and the agent's progress as a passing move. Generic decoration only (confetti, pitch, dots); no trophy, faces, logos or video. "Data: StatsBomb" stays on every view.
+- **Licence:** moments are served on demand, a few events each (`GET /api/moments`), not bundled into the static UI (ADR-003).
+- **Accessibility:** the intro is skippable and off for reduced motion; replays show a still until hovered.
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.

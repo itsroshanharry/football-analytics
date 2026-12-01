@@ -93,6 +93,8 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 
 | A21 | **A one-character effect bug crashed the UI with no console error in production.** `useEffect(() => el?.scrollIntoView(...))` returned a value, React tried to call it as a cleanup ("destroy is not a function"), and the production build only showed "Application error". It was found by adding an error boundary that prints the message, then reproducing on a dev server with its own build folder (`NEXT_DIST_DIR`; a dev server sharing `.next` broke the running build). | UI end-to-end check |
 
+| A22 | **One DuckDB connection can't serve FastAPI's thread pool.** Two sync endpoints at once (the UI loads matches and moments together) raised "connection is busy with another call". The read endpoints now take turns on a lock; a regression test fires 18 requests in parallel. | UI load, first try |
+
 ## 4. Process and environment
 
 | # | Finding | What we do now |
