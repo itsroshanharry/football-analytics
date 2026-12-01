@@ -1,0 +1,92 @@
+name: Eval gate
+
+# Manual only (ADR-034). Runs the agent on the 60-question gate subset, or the full
+# bank, and compares it with the baseline and the acceptance targets. Not triggered by
+# pull requests: on GitHub's runners the data is rebuilt and xG retrained, and the
+# retrained model's slightly different values flip xG answers against the bank
+# (FINDINGS P14). The gate normally runs locally, against production's data:
+#   uv run faa eval run --subset 60 && uv run faa eval gate <results.jsonl>
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Run the full bank (about $0.60) instead of the gate subset"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONUTF8: "1"
+      PRIME_API_KEY: ${{ secrets.PRIME_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Check the API key secret
+        run: |
+          if [ -z "$PRIME_API_KEY" ]; then
+            echo "::error::Add the PRIME_API_KEY repository secret (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      # The data is built from StatsBomb's public repo, never committed, and kept only in
+      # this repository's private cache. It is rebuilt when the code that builds it changes.
+      - name: Restore the eval data
+        id: data
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/analyst.duckdb
+            artifacts
+          key: eval-data-v1-${{ hashFiles('src/faa/ingest/**', 'src/faa/models/**', 'src/faa/metrics/**', 'src/faa/db.py') }}
+
+      - name: Build the eval data (cache miss; slow)
+        if: steps.data.outputs.cache-hit != 'true'
+        run: bash evals/ci/build_data.sh
+
+      - name: Save the eval data
+        if: steps.data.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/analyst.duckdb
+            artifacts
+          key: ${{ steps.data.outputs.cache-primary-key }}
+
+      - name: Run the candidate
+        run: |
+          if [ "${{ inputs.full }}" = "true" ]; then
+            uv run faa eval run --budget-usd 0.80
+          else
+            uv run faa eval run --subset 60 --budget-usd 0.25
+          fi
+          ls -t evals/results/*.jsonl | grep -v -e llm-calls -e judge | head -1 > candidate.txt
+          echo "candidate: $(cat candidate.txt)"
+
+      - name: Gate
+        run: uv run faa eval gate "$(cat candidate.txt)"
+
+      - name: Keep the scored run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-gate-results
+          path: evals/results/*.summary.json
+          retention-days: 30

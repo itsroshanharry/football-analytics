@@ -292,7 +292,7 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   These can misjudge unusual phrasing ("France were out-pressed by Argentina" names France first). `faa eval score --show-wrong` lists every miss for inspection, and scoring can be re-run on stored answers without new LLM calls.
 - **Runner:** one model, no fallback (ADR-025); concurrency 8; appends answers as they arrive and can resume; provider errors and budget stops are not scored; final answers are re-verified against re-run tool outputs to measure the hallucinated-number rate.
 - **Spend control:** the projection comes from the model's own past answers. The run won't start above the budget, or above $1 without `--approved`.
-- **CI gate and baseline:** deferred to the final phase (owner's call, 2026-12-01), so ongoing changes don't pay for gate runs. The baseline is recorded then, from one full run on the final code. Until then, fixes are checked with targeted re-runs and free offline replays. When added, the gate triggers only on `agent/`, `tools/`, `metrics/` and prompt paths, never on frontend or docs.
+- **CI gate and baseline:** deferred to the final phase (owner's call, 2026-12-01), so ongoing changes don't pay for gate runs. Done: ADR-034. The baseline is recorded then, from one full run on the final code. Until then, fixes are checked with targeted re-runs and free offline replays. When added, the gate triggers only on `agent/`, `tools/`, `metrics/` and prompt paths, never on frontend or docs.
 
 ## ADR-027: An LLM judge only for disputed misses; gemini-2.5-flash
 - **Date:** 2026-11-29 · **Phase:** 5 · **Status:** Accepted
@@ -351,6 +351,14 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Invalidation:** every entry carries a fingerprint of the agent, tools, metrics, models and LLM code and prompts, the model chain and effort, and the database's size and modification time. A different fingerprint is never served, and old rows are pruned at start.
 - **Pre-warm:** `faa api warm-cache` asked the 4 start-screen examples and the 7 moment questions once at launch (about $0.02, owner-approved), since visitors send exactly that text. The examples now come from one list (`GET /api/examples`).
 - **No warm-up on deploys (owner's call, 2026-12-01):** after a fingerprint change the cache refills naturally: the first visitor per question gets a live answer, later visitors the cached one. Re-warming each deploy would cost time and money for little gain.
+
+## ADR-034: Eval gate: baseline, regression by flips, acceptance targets
+- **Date:** 2026-12-01 · **Phase:** 8 · **Status:** Accepted
+- **Baseline:** one full run of the v2 bank on code `f16e608` (gpt-6-luna): 356/356 right, 0% invented numbers, 100% evidence, P95 16.7 s (non-chart), $0.585. `baseline.json` keeps the summary and each question's pass/fail (ids and booleans only). Sanity-checked: the scorer rejects all 328 corrupted answers.
+- **Candidate on pull requests: a fixed 60-question stratified subset** (~$0.10), compared question by question with the baseline. More than 2 flips (right before, wrong now) fails; 2 allow for sampling noise. Rates need the full bank, so the subset is held only to the hard limits (invented numbers, evidence, latency, cost). The full bank runs on demand, before releases and to re-baseline (~$0.60). Owner's call: subset per pull request, full run occasionally.
+- **Targets:** PLAN.md §1.4, plus a cost cap of $0.005 a question. **Latency target 15 s → 20 s (owner's call):** the baseline's P95 was 16.7 s with 8 questions in flight on one provider, which inflates latency; single live questions took 8.8–9.6 s.
+- **When it runs: locally, before shipping answer-affecting changes** (`src/faa/{agent,tools,metrics,models,llm,evals}`, the bank), not on every pull request. The first CI run showed why: GitHub's runners rebuild the data and retrain xG, and the retrained model's slightly different xG flipped 6 of the 60 answers against the bank (FINDINGS P14). Making CI byte-identical to production (pulling the model and database from our server) was judged not worth it for this project (owner's call, 2026-12-01). The workflow is kept as a manual run.
+- **Data in CI (ADR-003), for manual runs:** built from StatsBomb's public repo by `evals/ci/build_data.sh` and kept in the repository's private Actions cache; never committed or published. Fork pull requests get neither the cache nor the key.
 
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** resolved by ADR-032 (Oracle Always Free + Cloudflare).
