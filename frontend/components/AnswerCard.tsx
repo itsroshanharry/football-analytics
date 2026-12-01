@@ -65,7 +65,7 @@ export function AnswerCard({ answer, events }: { answer: Answer; events: AgentEv
         <span className={`badge ${status.tone}`}>{status.label}</span>
         <span className="meta">
           {answer.cached
-            ? `Instant · cached answer, verified ${answer.cached_at ? new Date(answer.cached_at * 1000).toLocaleDateString() : "earlier"} · no LLM calls`
+            ? "Answered instantly: asked before and already verified · doesn't count toward your limit"
             : `${answer.latency_s.toFixed(1)} s · ${answer.llm_calls} LLM calls${answer.cost_usd != null ? ` · $${answer.cost_usd.toFixed(4)}` : ""}`}
         </span>
       </div>
