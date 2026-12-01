@@ -12,12 +12,14 @@ from faa.llm.cli import app as llm_app
 from faa.metrics.cli import app as metrics_app
 from faa.models.xg.cli import app as xg_app
 from faa.models.xt.cli import app as xt_app
+from faa.report.cli import report as report_command
 from faa.tools.cli import app as tools_app
 from faa.viz.cli import app as viz_app
 
 app = typer.Typer(help="Football Analyst Agent (data: StatsBomb).", no_args_is_help=True)
 app.add_typer(llm_app, name="llm")
 app.command("ask")(ask_command)
+app.command("report")(report_command)
 app.add_typer(metrics_app, name="metrics")
 app.add_typer(xg_app, name="xg")
 app.add_typer(xt_app, name="xt")
