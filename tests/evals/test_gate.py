@@ -60,3 +60,18 @@ def test_no_overlap_with_the_baseline_fails() -> None:
 def test_baseline_record_keeps_ids_and_booleans_only() -> None:
     rec = _baseline([_s("q1", True), _s("q2", False)])
     assert rec["per_question"] == {"q1": True, "q2": False} and rec["git"] == "abc"
+
+
+def test_ci_projects_cost_from_the_baseline_of_the_same_model(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """CI has no logs, so the run projects from the committed baseline; never from
+    another model's (regression: the first gate run stopped at the projection)."""
+    import json
+
+    from faa.evals.cli import baseline_cost
+
+    path = tmp_path / "baseline.json"
+    assert baseline_cost("prime:a", path) == (None, 0)
+    path.write_text(json.dumps({"model": "prime:a", "cost_per_question_usd": 0.0016,
+                                "scored": 356}), encoding="utf-8")  # fmt: skip
+    assert baseline_cost("prime:a", path) == (0.0016, 356)
+    assert baseline_cost("prime:b", path) == (None, 0)

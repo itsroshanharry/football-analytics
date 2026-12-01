@@ -70,7 +70,20 @@ def projected_cost(model: str) -> tuple[float | None, int]:
             r = json.loads(line)
             if r.get("event") == "answer" and r["answer"].get("cost_usd") is not None:
                 costs.append(float(r["answer"]["cost_usd"]))
-    return (statistics.mean(costs) if costs else None), len(costs)
+    if not costs:  # CI has no logs: use the baseline, this model's own measured run
+        return baseline_cost(model, RESULTS_DIR / "baseline.json")
+    return statistics.mean(costs), len(costs)
+
+
+def baseline_cost(model: str, path: Path) -> tuple[float | None, int]:
+    """The committed baseline's measured cost per question, if it is for `model`."""
+    if not path.exists():
+        return None, 0
+    base = json.loads(path.read_text(encoding="utf-8"))
+    per_q = base.get("cost_per_question_usd")
+    if base.get("model") != model or per_q is None:
+        return None, 0
+    return float(per_q), int(base.get("scored") or 0)
 
 
 def judge_call_cost(spec: str) -> tuple[float | None, int]:
