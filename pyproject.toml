@@ -3,8 +3,8 @@ name = "faa"
 version = "0.1.0"
 description = "Football Analyst Agent: verified, evidence-cited analytics over StatsBomb event data"
 readme = "README.md"
-license = "MIT"  # the source code; StatsBomb data and derived outputs are not covered (LICENSE)
-license-files = ["LICENSE"]
+license = "MIT"  # the source code; StatsBomb data and derived outputs are not covered (NOTICE)
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.7",

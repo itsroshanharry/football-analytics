@@ -137,4 +137,4 @@ This project uses [StatsBomb Open Data](https://github.com/statsbomb/open-data) 
 
 ## Licence
 
-The source code is released under the [MIT License](LICENSE), © 2026 Roshan Kumar Kola. StatsBomb data and the outputs derived from it (charts, screenshots, reports, the eval bank's answers and model results) are not covered by it: they remain under the StatsBomb Public Data User Agreement, including its non-commercial condition.
+The source code is released under the [MIT License](LICENSE), © 2026 Roshan Kumar Kola. StatsBomb data and the outputs derived from it (charts, screenshots, reports, the eval bank's answers and model results) are not covered by it: they remain under the StatsBomb Public Data User Agreement, including its non-commercial condition ([NOTICE](NOTICE)).

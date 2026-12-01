@@ -1,0 +1,14 @@
+Football Analyst Agent
+Copyright (c) 2026 Roshan Kumar Kola
+
+Scope: the MIT License above applies to the source code in this repository.
+
+StatsBomb data, and outputs derived from it (the charts and screenshots under
+docs/images, the post-match reports, the eval bank's expected answers and the
+model results), are not covered by it. They remain subject to the StatsBomb
+Public Data User Agreement (https://github.com/statsbomb/open-data), including
+its non-commercial condition. Data: StatsBomb.
+
+Bundled third-party assets keep their own licences: country flags from
+flag-icons (MIT, src/faa/assets/flags/LICENSE-flag-icons) and the StatsBomb
+logo, used for attribution under StatsBomb's terms.

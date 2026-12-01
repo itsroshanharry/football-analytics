@@ -19,17 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----------------------------------------------------------------------------------
-
-Scope: the MIT License above applies to the source code in this repository.
-
-StatsBomb data, and outputs derived from it (the charts and screenshots under
-docs/images, the post-match reports, the eval bank's expected answers and the
-model results), are not covered by it. They remain subject to the StatsBomb
-Public Data User Agreement (https://github.com/statsbomb/open-data), including
-its non-commercial condition. Data: StatsBomb.
-
-Bundled third-party assets keep their own licences: country flags from
-flag-icons (MIT, src/faa/assets/flags/LICENSE-flag-icons) and the StatsBomb
-logo, used for attribution under StatsBomb's terms.
