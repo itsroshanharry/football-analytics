@@ -200,16 +200,25 @@ def _segments(text: str, pattern: re.Pattern[str]) -> list[tuple[int, int]]:
 Mention = tuple[int, int, set[str]]
 
 
-def _owner_near(pos: int, mentions: list[Mention], seg: tuple[int, int]) -> set[str] | None:
+# "9.77 for Argentina", "0.12 xT by Montiel": a name after the number owns it only
+# when joined by "for" or "by" ("21.33 after it against Portugal" is not Portugal's).
+_OWNER_AFTER = re.compile(r"\s*(?:[\w%'\u2019.-]+\s+){0,3}?(?:for|by)\s+(?:the\s+)?", re.I)
+
+
+def _owner_near(
+    text: str, pos: int, end: int, mentions: list[Mention], seg: tuple[int, int]
+) -> set[str] | None:
     """Names a number may belong to: every name before it in the clause ("Belgium's PPDA
-    against Croatia was 21.39"; "Argentina's shots included Tagliafico at 0.49"), else
-    the nearest name after it. None if the clause names nobody."""
+    against Croatia was 21.39"; "Argentina's shots included Tagliafico at 0.49"), else a
+    name right after it joined by "for"/"by". None if neither: the check is skipped."""
     inside = [m for m in mentions if seg[0] <= m[0] < seg[1]]
     before = [m for m in inside if m[1] <= pos]
     if before:
         return set().union(*(m[2] for m in before))
-    after = [m for m in inside if m[0] > pos]
-    return after[0][2] if after else None
+    after = [m for m in inside if m[0] >= end]
+    if after and _OWNER_AFTER.fullmatch(text[end : after[0][0]]):
+        return after[0][2]
+    return None
 
 
 def _matches(value: Decimal, written: str, pool: Iterable[Fact]) -> list[Fact]:
@@ -283,7 +292,7 @@ def verify(
             paren = next((b for b in brackets if b[0] < pos < b[1]), None)
             if paren:  # "(9.77 vs 11.73)": only names inside the brackets count
                 seg = (max(seg[0], paren[0]), min(seg[1], paren[1]))
-            owner = _owner_near(pos, mentions, seg)
+            owner = _owner_near(text, pos, pos + len(written), mentions, seg)
             if owner is not None and not any(f.owners & owner for f in hits):
                 belongs = sorted({o for f in hits for o in f.owners})
                 misattributed.append(f"{written} (written next to {sorted(owner)[0]}; "

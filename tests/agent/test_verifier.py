@@ -139,3 +139,14 @@ def test_attribution_accepts_any_earlier_name_and_decimal_pairs() -> None:
     xg = {"result": {"values": {"South Korea": 1.44, "Ghana": 1.23}}}
     assert verify(["South Korea had higher xG (1.44-1.23)."], [xg]).ok
     assert not verify(["Ghana 1.44, South Korea 1.23."], [xg]).ok  # still caught
+
+
+def test_a_name_after_the_number_needs_for_or_by() -> None:
+    """Run-2 false alarm: 21.33 is Morocco's, not Portugal's."""
+    change = {"result": {"a": {"values": {"Morocco": 50.0}}, "b": {"values": {"Morocco": 21.33}}},
+              "teams": {"home_team": "Morocco", "away_team": "Portugal"}}  # fmt: skip
+    text = "Morocco's PPDA fell from 50.0 to 21.33 after it against Portugal."
+    assert verify([text], [change]).ok
+    ppda = {"result": {"values": {"Argentina": 9.77, "France": 11.73}}}
+    assert verify(["PPDA was 9.77 for Argentina and 11.73 for France."], [ppda]).ok
+    assert not verify(["PPDA was 11.73 for Argentina and 9.77 for France."], [ppda]).ok
