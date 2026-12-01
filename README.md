@@ -60,7 +60,7 @@ flowchart LR
 | **Evidence-cited** | 100% of numeric answers carry the tool calls behind them, with the StatsBomb event IDs wherever events back the claim. |
 | **Latency** | median 11.4 s, P95 16.7 s (non-chart), with 8 questions in flight at once; a single live question takes about 9 s. |
 | **Cost** | $0.0016 per question ($0.58 for the full 356-question run). |
-| **Regression gate** | Pull requests that touch the agent, tools, metrics or prompts run a fixed 60-question subset in CI and fail on more than 2 questions flipping from right to wrong, or on any acceptance target (no invented numbers, full evidence, P95 under 20 s, cost under $0.005 a question). [ADR-034](docs/DECISIONS.md) |
+| **Regression gate** | Before a change to the agent, tools, metrics or prompts ships, a fixed 60-question subset (`faa eval run --subset 60`, ~$0.10) is compared with the baseline: the gate fails on more than 2 questions flipping from right to wrong, or on any acceptance target (no invented numbers, full evidence, P95 under 20 s, cost under $0.005 a question). [ADR-034](docs/DECISIONS.md) |
 | **Tests** | 306 unit and integration tests; CI runs them on every push, plus ruff and mypy. |
 
 Everything learned along the way (data quirks, model results, LLM behaviour, the false alarms the verifier raised and how they were fixed) is in [docs/FINDINGS.md](docs/FINDINGS.md); every decision, with its reasons, in [docs/DECISIONS.md](docs/DECISIONS.md).
