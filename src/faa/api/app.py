@@ -1,0 +1,204 @@
+"""FastAPI backend for the UI (PLAN.md §6.7).
+
+- `GET  /api/matches`, `/api/matches/{id}`: the 64 WC 2022 matches and one match's summary.
+- `GET  /api/report/{id}`: the post-match report as HTML (cached under data/reports).
+- `GET  /api/evidence/{event_id}`, `POST /api/evidence`: the StatsBomb events behind a claim.
+- `GET  /api/charts/{name}`: chart PNGs the agent made.
+- `WS   /api/chat`: ask the agent; streams progress (stages, tool calls, verifier) and
+  then the verified answer with its evidence.
+
+The agent reaches the tools through the MCP client (ADR-020). The read-only endpoints
+call the tool registry directly: same code, no LLM.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse
+from pydantic import BaseModel, Field
+
+from faa.agent.graph import Agent
+from faa.agent.tool_backend import ToolBackend
+from faa.tools.context import MAX_GET_EVENTS, ToolContext, ToolError
+from faa.tools.registry import call_tool
+
+CHAT_BUDGET_USD = 0.05  # hard cap per question
+EVIDENCE_FIELDS = ("id", "match_id", "period", "minute", "second", "type", "team", "player",
+                   "position", "outcome", "play_pattern")  # fmt: skip
+_CHART_NAME = re.compile(r"^[\w.-]+\.png$")
+
+
+@dataclass
+class Services:
+    ctx: ToolContext
+    tools: ToolBackend
+    # One metered client per question: (executor, planner, composer) share a budget.
+    llm_for_question: Callable[[], Any]
+    reports_dir: Path
+
+
+class EvidenceIn(BaseModel):
+    event_ids: list[str] = Field(max_length=MAX_GET_EVENTS)
+
+
+def _real_services() -> tuple[Services, Any]:
+    from faa.agent.tool_backend import MCPTools
+    from faa.config import get_settings
+    from faa.llm import get_app_llm_client
+    from faa.llm.metered import CostMeter, JsonlRecorder, MeteredClient
+
+    s = get_settings()
+    recorder = JsonlRecorder(s.logs_dir / "api" / "llm-calls.jsonl")
+
+    def llm() -> Any:
+        return MeteredClient(get_app_llm_client(settings=s), CostMeter(CHAT_BUDGET_USD), recorder)
+
+    tools = MCPTools()
+    return Services(ToolContext.from_settings(), tools, llm, s.data_dir / "reports"), tools
+
+
+def _evidence_rows(ctx: ToolContext, ids: list[str]) -> list[dict[str, Any]]:
+    """Only the fields needed to back a claim, not the raw event JSON (ADR-003)."""
+    out = call_tool(ctx, "get_events", {"event_ids": ids}).data["result"]
+    rows = []
+    for e in out["events"]:
+        row = {k: e.get(k) for k in EVIDENCE_FIELDS}
+        row["clock_minute"] = (e.get("minute") or 0) + 1
+        rows.append(row)
+    return rows
+
+
+def _chart_url(image_ref: str) -> str:
+    return f"/api/charts/{Path(image_ref).name}"
+
+
+def create_app(
+    services: Services | None = None, *, cors_origins: list[str] | None = None
+) -> FastAPI:
+    """The app. Tests pass `services` (in-process tools, a scripted LLM); otherwise the
+    lifespan starts the MCP tool server and builds the real clients."""
+    state: dict[str, Services] = {}
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if services is not None:
+            state["s"] = services
+            yield
+            return
+        svc, mcp = _real_services()
+        async with mcp:
+            state["s"] = svc
+            yield
+
+    app = FastAPI(title="Football Analyst Agent", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins or ["http://localhost:3000", "http://127.0.0.1:3000"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["*"],
+    )
+
+    def svc() -> Services:
+        return state["s"]
+
+    @app.get("/api/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok", "data": "StatsBomb open data, FIFA World Cup 2022"}
+
+    @app.get("/api/matches")
+    def matches() -> dict[str, Any]:
+        result: dict[str, Any] = call_tool(svc().ctx, "list_matches", {}).data["result"]
+        return result
+
+    @app.get("/api/matches/{match_id}")
+    def match(match_id: int) -> dict[str, Any]:
+        try:
+            out: dict[str, Any] = call_tool(
+                svc().ctx, "get_match_summary", {"match_id": match_id}
+            ).data
+        except ToolError as e:
+            raise HTTPException(404, str(e)) from e
+        return out
+
+    @app.get("/api/report/{match_id}", response_class=HTMLResponse)
+    def report(match_id: int, refresh: bool = False) -> HTMLResponse:
+        """The cached report if there is one (with its summary, if it was built with
+        one), else a fresh one without the LLM summary (no cost)."""
+        from faa.report.build import build_report
+        from faa.report.render import render_html
+
+        path = svc().reports_dir / f"{match_id}.html"
+        if path.exists() and not refresh:
+            return HTMLResponse(path.read_text(encoding="utf-8"))
+        try:
+            html = render_html(build_report(svc().ctx, match_id))
+        except ToolError as e:
+            raise HTTPException(404, str(e)) from e
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(html, encoding="utf-8")
+        return HTMLResponse(html)
+
+    @app.get("/api/evidence/{event_id}")
+    def evidence_one(event_id: str) -> dict[str, Any]:
+        rows = _evidence_rows(svc().ctx, [event_id])
+        if not rows:
+            raise HTTPException(404, f"no event {event_id}")
+        return rows[0]
+
+    @app.post("/api/evidence")
+    def evidence_many(body: EvidenceIn) -> dict[str, Any]:
+        return {"events": _evidence_rows(svc().ctx, body.event_ids) if body.event_ids else []}
+
+    @app.get("/api/charts/{name}")
+    def chart(name: str) -> FileResponse:
+        path = svc().ctx.charts_dir / name
+        if not _CHART_NAME.match(name) or not path.is_file():
+            raise HTTPException(404, "no such chart")
+        return FileResponse(path, media_type="image/png")
+
+    @app.websocket("/api/chat")
+    async def chat(ws: WebSocket) -> None:
+        """Client sends {"question": str, "match_id": int | null}; server sends progress
+        events, then {"type": "answer", "answer": {...}}. One question at a time."""
+        await ws.accept()
+        try:
+            while True:
+                msg = await ws.receive_json()
+                question = str(msg.get("question", "")).strip()
+                if not question:
+                    await ws.send_json({"type": "error", "message": "empty question"})
+                    continue
+                await ws.send_json({"type": "answer", "answer": await _ask(ws, question, msg)})
+        except WebSocketDisconnect:
+            return
+
+    async def _ask(ws: WebSocket, question: str, msg: dict[str, Any]) -> dict[str, Any]:
+        s = svc()
+        context = ""
+        if (mid := msg.get("match_id")) is not None:
+            try:
+                m = s.ctx.match(int(mid))
+                context = (f"\n[The user is looking at match_id {m['match_id']}: "
+                           f"{m['home_team']} vs {m['away_team']}, {m['stage']}.]")  # fmt: skip
+            except (ToolError, ValueError):
+                pass
+        llm = s.llm_for_question()
+
+        async def forward(event: dict[str, Any]) -> None:
+            await ws.send_json(event)
+
+        agent = Agent(llm, s.tools, on_event=forward)
+        a = (await agent.ask(question + context)).as_dict()
+        a["question"] = question
+        a["charts"] = [_chart_url(c) for c in a["charts"]]
+        return a
+
+    return app
