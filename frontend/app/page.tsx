@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { AnswerCard } from "@/components/AnswerCard";
 import { Move } from "@/components/BuildUp";
 import { Intro } from "@/components/Intro";
-import { MatchPicker } from "@/components/MatchPicker";
 import { ReportPanel } from "@/components/ReportPanel";
 import { MomentsReel } from "@/components/MomentsReel";
 import {
@@ -62,7 +61,7 @@ export default function Home() {
     });
   }
 
-  async function ask(question: string, forMatch: number | null = matchId) {
+  async function ask(question: string) {
     const q = question.trim();
     if (!q || busy) return;
     const id = Date.now();
@@ -94,7 +93,7 @@ export default function Home() {
         }
       };
       s.onclose = () => setBusy(false);
-      s.send(JSON.stringify({ question: q, match_id: forMatch }));
+      s.send(JSON.stringify({ question: q })); // the agent reads the match from the question
     } catch (e) {
       update(id, (t) => ({ ...t, error: String(e) }));
       setBusy(false);
@@ -103,7 +102,7 @@ export default function Home() {
 
   function askAbout(m: Moment) {
     setMatchId(m.match_id);
-    ask(m.question, m.match_id);
+    ask(m.question); // each moment's question names its match
   }
 
   const penalty = moments.find((m) => m.id === "final-winning-penalty") ?? null;
@@ -119,11 +118,6 @@ export default function Home() {
 
       <div className="main">
         <section className="chat" aria-label="Chat">
-          <div className="scoreboard" aria-label="The match your questions are about">
-            <span className="scoreboard-label">Asking about</span>
-            <MatchPicker matches={matches} value={matchId} onChange={setMatchId} large />
-            {match && <span className="scoreboard-stage">{match.stage} · {match.match_date}</span>}
-          </div>
           <div className="messages">
             {turns.length === 0 && (
               <div className="welcome">
@@ -156,7 +150,7 @@ export default function Home() {
           <form className="composer" onSubmit={(e) => { e.preventDefault(); ask(input); }}>
             <textarea
               aria-label="Question"
-              placeholder={match ? `Ask about ${match.home_team} vs ${match.away_team}…` : "Ask about the World Cup 2022…"}
+              placeholder="Ask about any World Cup 2022 match…"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input); } }}
