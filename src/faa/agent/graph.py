@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from importlib import resources
 from typing import Any, TypedDict
@@ -210,10 +211,14 @@ class Agent:
         recorder: Any = None,  # faa.llm.metered.JsonlRecorder for run traces
         planner_llm: LLMClient | MeteredClient | None = None,
         composer_llm: LLMClient | MeteredClient | None = None,
+        on_event: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
     ) -> None:
         """`llm` runs the executor (the hardest, tool-using role). The planner and composer
         default to the same model, or take their own (ADR-022)."""
         self.llm, self.tools = llm, tools
+        # Progress events for a UI (stage changes, tool calls, verifier verdicts). The
+        # final answer is the return value of `ask`, not an event.
+        self.on_event = on_event
         self.role_llm = {
             "planner": planner_llm or llm,
             "executor": llm,
@@ -234,7 +239,14 @@ class Agent:
 
     # --- nodes ------------------------------------------------------------------------
 
+    async def _emit(self, kind: str, **data: Any) -> None:
+        if self.on_event is not None:
+            res = self.on_event({"type": kind, **data})
+            if res is not None:
+                await res
+
     async def plan(self, s: State) -> State:
+        await self._emit("stage", stage="planning")
         r = await self._llm(
             "planner",
             [Message("user", s["question"])],
@@ -248,9 +260,11 @@ class Agent:
             "clarifying_question": "",
             "reason": "unparsed",
         }
+        await self._emit("plan", category=plan.get("category"), steps=plan.get("plan", []))
         return {"plan": plan, "tool_results": [], "reports": [], "attempts": 0}
 
     async def execute(self, s: State) -> State:
+        await self._emit("stage", stage="fetching data")
         plan = s["plan"]
         brief = "\n".join(f"- {step}" for step in plan.get("plan", []))
         messages = [
@@ -280,7 +294,12 @@ class Agent:
                     messages.append(Message("user", text))
                     continue
                 break
+            for tc in r.tool_calls:
+                await self._emit("tool_call", tool=tc.name, arguments=tc.arguments)
             outcomes = await asyncio.gather(*(self._run_tool(tc) for tc in r.tool_calls))
+            for o in outcomes:
+                n = (o.data or {}).get("provenance", {}).get("n_event_ids", 0)
+                await self._emit("tool_result", tool=o.name, ok=o.ok, error=o.error, n_event_ids=n)
             results += outcomes
             messages.append(
                 Message(
@@ -299,6 +318,7 @@ class Agent:
         return await self.tools.call(tc.name, tc.arguments)
 
     async def compose(self, s: State) -> State:
+        await self._emit("stage", stage="writing the answer")
         results = s.get("tool_results", [])
         shown = "\n\n".join(
             f"[{i}] {r.name}({json.dumps(r.arguments, ensure_ascii=False)})\n{for_llm(r)}"
@@ -336,6 +356,10 @@ class Agent:
             number_words=d.get("status") != "needs_clarification",  # "which two teams?"
         )
         state: State = {"reports": [*s.get("reports", []), report]}
+        await self._emit(
+            "verifier", ok=report.ok, unsupported=report.unsupported,
+            misattributed=report.misattributed, contradictions=report.contradictions,
+        )  # fmt: skip
         if report.ok:
             state["final"] = d
         elif s["attempts"] > self.max_retries:

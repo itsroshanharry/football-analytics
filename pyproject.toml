@@ -27,6 +27,7 @@ dependencies = [
     "networkx>=3.3",
     "mcp>=1.2",
     "langgraph>=0.2",
+    "fastapi>=0.115",
 ]
 
 [project.scripts]
