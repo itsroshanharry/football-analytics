@@ -92,6 +92,8 @@ def test_corners() -> None:
     }
     zones = [d["target_zone"] for d in r.details["deliveries"]]
     assert zones == ["near_post", "far_post", "outside"]
+    # Totals over the three corners: one led to a goal from a 0.3 xG shot.
+    assert r.details["totals"] == {"count": 3, "shots": 1, "xg": 0.3, "goals": 1, "led_to_shot": 1}
     assert "s-1" in r.event_ids
 
 
@@ -106,3 +108,4 @@ def test_free_kicks() -> None:
         "goals": 0,
         "led_to_shot": 1,
     }
+    assert r.details["totals"]["count"] == 2 and r.details["totals"]["xg"] == pytest.approx(0.16)

@@ -142,5 +142,15 @@ def set_pieces(
         {**f.as_dict(), "kind": kind},
         [d["event_id"] for d in deliveries]
         + [s for d in deliveries for s in d["shot_ids"] if s != d["event_id"]],
-        {"by_routine": by_routine, "deliveries": deliveries},
+        {
+            "by_routine": by_routine,
+            "totals": {
+                "count": len(deliveries),
+                "shots": sum(d["shots"] for d in deliveries),
+                "xg": round(sum(d["xg"] for d in deliveries), 4),
+                "goals": sum(d["goals"] for d in deliveries),
+                "led_to_shot": sum(int(d["shots"] > 0) for d in deliveries),
+            },
+            "deliveries": deliveries,
+        },
     )
