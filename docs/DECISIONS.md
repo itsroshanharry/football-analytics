@@ -304,5 +304,12 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   - Claude Sonnet 5.5 was considered and rejected on cost.
 - **Spend:** the judge projects from its own past calls (judge logs, then probes) and has its own hard budget (default $0.10).
 
+## ADR-028: Post-match report as one static HTML file; on demand for now
+- **Date:** 2026-12-01 · **Phase:** 6 · **Status:** Accepted
+- **Decision:** `faa report --match <id>` builds every section through the tool registry (same code and provenance as the agent) and renders one self-contained HTML file: charts and logo inlined, no scripts, so it can be emailed or opened offline. PDF is optional and not built yet.
+- **Summary:** one LLM call (the app model, with fallbacks) writes it from the report's facts; the agent's verifier checks it; after two failed retries the report ships without it. A wrong number in a coach's report is worse than no summary.
+- **Set-piece totals** were added to the `set_pieces` metric (`details.totals`, tested), so the report does no arithmetic of its own.
+- **Deviation from PLAN.md §6.6:** not yet triggered automatically after ingestion. A new match needs xG scoring and derived tables first, and xG scoring runs over the whole WC 2022 feature set. With a fixed dataset, on demand is enough; the per-match pipeline is deferred to Phase 8.
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
