@@ -349,7 +349,8 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Why not semantic:** near-identical questions often have different answers ("…in the final?" vs "…in the semi-final?", France's xG vs Argentina's). Serving the nearest neighbour would show unverified numbers for the wrong match, breaking rule 1. The saving would also be small: about $0.002 a question against a $2 daily cap.
 - **Why not Redis:** one app process on one server. SQLite on the server's disk (like the usage ledger) survives restarts with nothing extra to run.
 - **Invalidation:** every entry carries a fingerprint of the agent, tools, metrics, models and LLM code and prompts, the model chain and effort, and the database's size and modification time. A different fingerprint is never served, and old rows are pruned at start.
-- **Pre-warm:** `faa api warm-cache` asks the 4 start-screen examples and the 7 moment questions once (about $0.02, owner-approved), since visitors send exactly that text. The examples now come from one list (`GET /api/examples`).
+- **Pre-warm:** `faa api warm-cache` asked the 4 start-screen examples and the 7 moment questions once at launch (about $0.02, owner-approved), since visitors send exactly that text. The examples now come from one list (`GET /api/examples`).
+- **No warm-up on deploys (owner's call, 2026-12-01):** after a fingerprint change the cache refills naturally: the first visitor per question gets a live answer, later visitors the cached one. Re-warming each deploy would cost time and money for little gain.
 
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** resolved by ADR-032 (Oracle Always Free + Cloudflare).

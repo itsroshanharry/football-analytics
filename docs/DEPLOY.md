@@ -57,12 +57,7 @@ A question is reserved at its cap when it starts (parallel tabs can't slip past)
 
 ## Answer cache
 
-Verified answers are cached by exact question text (`faa.api.answer_cache`, ADR-033) in `data/cache/answers.sqlite`, and served free without touching the visitor's limits. After a deploy that changes the agent, tools, metrics, prompts, model or data, the fingerprint changes and the cache starts empty; re-warm it on the server:
-
-```bash
-docker compose exec app faa api warm-cache            # ~11 questions, about $0.02
-docker compose exec app faa api warm-cache --dry-run  # what would be asked
-```
+Verified answers are cached by exact question text (`faa.api.answer_cache`, ADR-033) in `data/cache/answers.sqlite`, and served free without touching the visitor's limits. After a deploy that changes the agent, tools, metrics, prompts, model or data, the fingerprint changes and the cache starts empty. It is **not** re-warmed as part of a deploy (owner's call, 2026-12-01): the first visitor to ask a question gets a live, verified answer, and everyone after them gets it from the cache. `faa api warm-cache` remains for a manual pre-warm, but deploys don't run it.
 
 ## Server notes
 

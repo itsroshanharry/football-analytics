@@ -48,7 +48,7 @@ Python 3.11+, `uv`, statsbombpy, DuckDB, Polars (pandas where libraries require 
 - `uv run faa report --match <id>`: generate post-match report
 - `uv run faa api serve`: API + UI on http://127.0.0.1:8000 (build the UI first: `cd frontend && npm install && npm run build`; see `docs/UI.md`)
 - `deploy/deploy.sh [--data]`: deploy the committed code (and data) to the public server (see `docs/DEPLOY.md`)
-- `uv run faa api warm-cache [--dry-run]`: pre-warm the answer cache (on the server: `docker compose exec app faa api warm-cache`)
+- `uv run faa api warm-cache [--dry-run]`: manual pre-warm of the answer cache; not part of deploys (ADR-033)
 - `uv run faa eval build | run [--subset N] [--dry-run] | score <results> | baseline <results>`: eval banks, runs and scoring (see `evals/README.md`)
 
 ## Working style
