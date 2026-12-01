@@ -64,8 +64,9 @@ export function AnswerCard({ answer, events }: { answer: Answer; events: AgentEv
       <div style={{ marginBottom: 6 }}>
         <span className={`badge ${status.tone}`}>{status.label}</span>
         <span className="meta">
-          {answer.latency_s.toFixed(1)} s · {answer.llm_calls} LLM calls
-          {answer.cost_usd != null ? ` · $${answer.cost_usd.toFixed(4)}` : ""}
+          {answer.cached
+            ? `Instant · cached answer, verified ${answer.cached_at ? new Date(answer.cached_at * 1000).toLocaleDateString() : "earlier"} · no LLM calls`
+            : `${answer.latency_s.toFixed(1)} s · ${answer.llm_calls} LLM calls${answer.cost_usd != null ? ` · $${answer.cost_usd.toFixed(4)}` : ""}`}
         </span>
       </div>
       <p>{answer.answer}</p>

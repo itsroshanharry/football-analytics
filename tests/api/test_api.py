@@ -113,6 +113,11 @@ def test_chat_streams_progress_then_a_verified_answer(ctx: ToolContext, tmp_path
             events.append(e)
             if e["type"] == "answer":
                 break
+        # The same question again: served from the cache (the script is used up).
+        ws.send_json({"question": "how many shots did Northland have", "match_id": 1001})
+        while (again := ws.receive_json())["type"] != "answer":
+            pass
+        assert again["answer"]["cached"] and again["answer"]["answer"] == "Northland had 1 shot."
     kinds = [e["type"] for e in events]
     assert kinds[0] == "stage" and "tool_call" in kinds and "verifier" in kinds
     answer = events[-1]["answer"]

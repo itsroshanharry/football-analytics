@@ -7,6 +7,7 @@
 - `GET  /api/charts/{name}`: chart PNGs the agent made.
 - `GET  /api/teams`, `/api/flags/{code}.svg`: the 32 teams' flags and kit colours.
 - `GET  /api/usage`: this visitor's remaining questions (the chat's limits, ADR-032).
+- `GET  /api/examples`: the start screen's example questions.
 - `WS   /api/chat`: ask the agent; streams progress (stages, tool calls, verifier) and
   then the verified answer with its evidence.
 
@@ -20,6 +21,7 @@ import asyncio
 import functools
 import re
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -34,6 +36,7 @@ from pydantic import BaseModel, Field
 
 from faa.agent.graph import Agent
 from faa.agent.tool_backend import ToolBackend
+from faa.api.answer_cache import AnswerCache, fingerprint
 from faa.api.limits import LimitError, Limits, UsageLedger, client_ip
 from faa.config import REPO_ROOT
 from faa.tools.context import MAX_GET_EVENTS, ToolContext, ToolError
@@ -55,6 +58,7 @@ class Services:
     reports_dir: Path
     usage: UsageLedger = field(default_factory=lambda: UsageLedger(None, Limits()))
     client_ip_header: str | None = None
+    cache: AnswerCache = field(default_factory=lambda: AnswerCache(None, "test"))
 
 
 class EvidenceIn(BaseModel):
@@ -85,9 +89,16 @@ def _real_services() -> tuple[Services, Any]:
 
     tools = MCPTools()
     usage = UsageLedger(s.data_dir / "usage" / "chat.sqlite", limits)
+    cache = AnswerCache(s.data_dir / "cache" / "answers.sqlite", cache_version(s))
     svc = Services(ToolContext.from_settings(), tools, llm, s.data_dir / "reports", usage,
-                   s.client_ip_header)  # fmt: skip
+                   s.client_ip_header, cache)  # fmt: skip
     return svc, tools
+
+
+def cache_version(s: Any) -> str:
+    """The answer cache's fingerprint: code, prompts, model chain, database (ADR-033)."""
+    return fingerprint(REPO_ROOT / "src" / "faa", s.analyst_db_path,
+                       f"{s.llm_model}|{s.llm_fallback_models}|{s.llm_effort}")  # fmt: skip
 
 
 def _evidence_rows(ctx: ToolContext, ids: list[str]) -> list[dict[str, Any]]:
@@ -244,6 +255,12 @@ def create_app(
             raise HTTPException(404, "no such chart")
         return FileResponse(path, media_type="image/png")
 
+    @app.get("/api/examples")
+    def examples() -> dict[str, Any]:
+        from faa.api.examples import EXAMPLES
+
+        return {"examples": EXAMPLES}
+
     @app.get("/api/usage")
     def usage(request: Request) -> dict[str, Any]:
         s = svc()
@@ -271,22 +288,49 @@ def create_app(
                                         f"Please keep questions under {MAX_QUESTION_CHARS} "
                                         "characters."})  # fmt: skip
                     continue
+                mid = _match_id(msg)
+                if (hit := s.cache.get(question, mid)) is not None:
+                    # A verified answer to the same question: no LLM call, no limit used.
+                    await _replay(ws, question, hit)
+                    continue
                 try:
                     reservation = s.usage.start(visitor)
                 except LimitError as d:
                     await ws.send_json(d.as_event())
                     continue
                 cost: float | None = None
+                events: list[dict[str, Any]] = []
                 try:
-                    answer = await _ask(ws, question, msg)
+                    answer = await _ask(ws, question, msg, events)
                     cost = answer.get("cost_usd")
                 finally:
                     s.usage.finish(reservation, cost)
+                s.cache.put(question, answer, events, mid)
                 await ws.send_json({"type": "answer", "answer": answer})
         except WebSocketDisconnect:
             return
 
-    async def _ask(ws: WebSocket, question: str, msg: dict[str, Any]) -> dict[str, Any]:
+    def _match_id(msg: dict[str, Any]) -> int | None:
+        try:
+            return int(msg["match_id"]) if msg.get("match_id") is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    async def _replay(ws: WebSocket, question: str, hit: dict[str, Any]) -> None:
+        """Send a cached answer: its recorded progress (so the UI's move still plays,
+        quickly), then the answer, marked as cached and free."""
+        started = time.perf_counter()
+        for event in hit["events"]:
+            await ws.send_json(event)
+            await asyncio.sleep(0.12)
+        answer = {**hit["answer"], "question": question, "cached": True,
+                  "cached_at": hit["created"], "cost_usd": 0.0, "llm_calls": 0,
+                  "latency_s": round(time.perf_counter() - started, 2)}  # fmt: skip
+        await ws.send_json({"type": "answer", "answer": answer})
+
+    async def _ask(
+        ws: WebSocket, question: str, msg: dict[str, Any], events: list[dict[str, Any]]
+    ) -> dict[str, Any]:
         s = svc()
         context = ""
         if (mid := msg.get("match_id")) is not None:
@@ -300,6 +344,7 @@ def create_app(
         llm = await asyncio.to_thread(s.llm_for_question)
 
         async def forward(event: dict[str, Any]) -> None:
+            events.append(event)
             await ws.send_json(event)
 
         agent = Agent(llm, s.tools, on_event=forward)

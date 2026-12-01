@@ -55,6 +55,15 @@ All configurable in the server's `.env`:
 
 A question is reserved at its cap when it starts (parallel tabs can't slip past) and settled at its measured cost. Visitors are a salted hash of their IP; IPs are not stored. Past a limit the chat says when it resets, and the reports and replays keep working. `GET /api/usage` tells the UI how many questions are left.
 
+## Answer cache
+
+Verified answers are cached by exact question text (`faa.api.answer_cache`, ADR-033) in `data/cache/answers.sqlite`, and served free without touching the visitor's limits. After a deploy that changes the agent, tools, metrics, prompts, model or data, the fingerprint changes and the cache starts empty; re-warm it on the server:
+
+```bash
+docker compose exec app faa api warm-cache            # ~11 questions, about $0.02
+docker compose exec app faa api warm-cache --dry-run  # what would be asked
+```
+
 ## Server notes
 
 - **Verified 2026-12-01:** through Cloudflare every page and the chat WebSocket work; the app sees the visitor's real IP (Caddy's `client_ip`), not Cloudflare's; HTTPS straight to the server IP is refused. Plain HTTP on port 80 still answers with a redirect, which certificate renewal needs.

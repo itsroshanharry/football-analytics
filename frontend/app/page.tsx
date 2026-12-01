@@ -8,17 +8,10 @@ import { ReportPanel } from "@/components/ReportPanel";
 import { MomentsReel } from "@/components/MomentsReel";
 import {
   type AgentEvent, type Answer, type Match, type Moment, type Usage,
-  chartUrl, chatSocket, getMatches, getMoments, getUsage,
+  chartUrl, chatSocket, getExamples, getMatches, getMoments, getUsage,
 } from "@/lib/api";
 
 type Turn = { id: number; question: string; events: AgentEvent[]; answer?: Answer; error?: string; limit?: string };
-
-const EXAMPLES = [
-  "Who pressed more intensely in the final, by PPDA?",
-  "Which team pressed most intensely across the whole World Cup?",
-  "Show me France's pass network in the final.",
-  "Why did Mbappé score four goals in the final?",
-];
 
 export default function Home() {
   const [matches, setMatches] = useState<Match[]>([]);
@@ -31,6 +24,7 @@ export default function Home() {
   const [moments, setMoments] = useState<Moment[]>([]);
   const [intro, setIntro] = useState(true);
   const [usage, setUsage] = useState<Usage | null>(null);
+  const [examples, setExamples] = useState<string[]>([]); // from the API: one list (ADR-033)
   const ws = useRef<WebSocket | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
 
@@ -38,6 +32,7 @@ export default function Home() {
     getMatches().then(setMatches).catch((e) => setApiError(`Backend not reachable: ${e}`));
     getMoments().then(setMoments).catch(() => setIntro(false));
     getUsage().then(setUsage);
+    getExamples().then(setExamples);
     return () => ws.current?.close();
   }, []);
   useEffect(() => {
@@ -123,7 +118,7 @@ export default function Home() {
               <div className="welcome">
                 <p className="lead">Ask about any World Cup 2022 match. Every number is computed from StatsBomb event data and checked before it is shown.</p>
                 <div className="examples">
-                  {EXAMPLES.map((x) => (
+                  {examples.map((x) => (
                     <button key={x} className="chip" onClick={() => ask(x)}>{x}</button>
                   ))}
                 </div>

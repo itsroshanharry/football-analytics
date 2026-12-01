@@ -343,5 +343,13 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Chat limits (owner's numbers):** $0.50 per visitor per UTC day and 10 questions per visitor per rolling hour, all configurable. Added on our side: a $2.00 site-wide daily cap (many visitors × $0.50 would otherwise be unbounded) and at most 10 questions running at once. Questions are reserved at the per-question cap ($0.05) and settled at measured cost, so parallel sockets can't exceed the limits; spend checks allow at most one question's overshoot. The Prime wallet is prepaid, the final backstop.
 - **Visitor identity:** a salted hash of the IP, taken from `CF-Connecting-IP` only when the request comes from Cloudflare's published ranges (Caddy `trusted_proxies`), else the socket address, so the header can't be spoofed to dodge limits.
 
+## ADR-033: Exact-match answer cache, not a semantic one
+- **Date:** 2026-12-01 · **Phase:** 8 · **Status:** Accepted
+- **Decision:** the chat looks a question up by its normalized text (case, spacing, curly quotes and trailing punctuation ignored) before the agent runs. Only verified answers (`answered`, `premise_corrected`) are stored, with their progress events so the UI's move still plays. Cached answers cost nothing and don't count toward the visitor's limits.
+- **Why not semantic:** near-identical questions often have different answers ("…in the final?" vs "…in the semi-final?", France's xG vs Argentina's). Serving the nearest neighbour would show unverified numbers for the wrong match, breaking rule 1. The saving would also be small: about $0.002 a question against a $2 daily cap.
+- **Why not Redis:** one app process on one server. SQLite on the server's disk (like the usage ledger) survives restarts with nothing extra to run.
+- **Invalidation:** every entry carries a fingerprint of the agent, tools, metrics, models and LLM code and prompts, the model chain and effort, and the database's size and modification time. A different fingerprint is never served, and old rows are pruned at start.
+- **Pre-warm:** `faa api warm-cache` asks the 4 start-screen examples and the 7 moment questions once (about $0.02, owner-approved), since visitors send exactly that text. The examples now come from one list (`GET /api/examples`).
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** resolved by ADR-032 (Oracle Always Free + Cloudflare).

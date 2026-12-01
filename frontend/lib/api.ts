@@ -34,7 +34,18 @@ export type Answer = {
   llm_calls: number;
   cost_usd: number | null;
   latency_s: number;
+  cached?: boolean; // served from the answer cache: no LLM call (ADR-033)
+  cached_at?: number; // when it was first answered and verified (Unix seconds)
 };
+
+export async function getExamples(): Promise<string[]> {
+  try {
+    const r = await fetch(`${API_URL}/api/examples`);
+    return r.ok ? ((await r.json()).examples as string[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 export type AgentEvent =
   | { type: "stage"; stage: string }
