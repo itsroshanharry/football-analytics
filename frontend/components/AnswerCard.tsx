@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { BuildUp } from "@/components/BuildUp";
 import { type AgentEvent, type Answer, type EventRow, getEvidence } from "@/lib/api";
 
 const STATUS: Record<Answer["status"], { label: string; tone: "ok" | "warn" | "bad" }> = {
@@ -78,7 +79,10 @@ export function AnswerCard({ answer, events }: { answer: Answer; events: AgentEv
       )}
       {open && (
         <div className="evidence">
-          <Progress events={events} />
+          <div className="pending" style={{ marginBottom: 8 }}>
+            <BuildUp events={events} />
+            <Progress events={events} />
+          </div>
           <div><strong>Tool calls</strong></div>
           <ul>
             {answer.evidence.map((e, i) => (

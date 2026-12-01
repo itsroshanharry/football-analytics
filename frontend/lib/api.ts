@@ -83,3 +83,41 @@ export function chatSocket(): WebSocket {
 
 export const reportUrl = (matchId: number) => `${API_URL}/api/report/${matchId}`;
 export const chartUrl = (path: string) => `${API_URL}${path}`;
+
+export type MomentStep = {
+  type: "Pass" | "Carry" | "Dribble" | "Shot";
+  player: string;
+  x: number;
+  y: number;
+  end_x: number;
+  end_y: number;
+  outcome: string | null;
+  clock_minute: number;
+};
+
+export type FramePlayer = { x: number; y: number; teammate: boolean; keeper: boolean; actor?: boolean };
+
+export type Moment = {
+  id: string;
+  title: string;
+  question: string;
+  match_id: number;
+  match: string;
+  stage: string;
+  date: string;
+  stadium: string | null;
+  period: number;
+  team: string;
+  player: string;
+  outcome: string;
+  clock_minute: number;
+  shootout: Record<string, number> | null;
+  steps: MomentStep[];
+  frame: FramePlayer[];
+};
+
+export async function getMoments(): Promise<Moment[]> {
+  const r = await fetch(`${API_URL}/api/moments`);
+  if (!r.ok) throw new Error(`moments: ${r.status}`);
+  return (await r.json()).moments as Moment[];
+}

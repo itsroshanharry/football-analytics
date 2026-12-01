@@ -2,7 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnswerCard, Progress } from "@/components/AnswerCard";
-import { type AgentEvent, type Answer, type Match, chartUrl, chatSocket, getMatches, reportUrl } from "@/lib/api";
+import { BuildUp } from "@/components/BuildUp";
+import { Intro } from "@/components/Intro";
+import { MomentsReel } from "@/components/MomentsReel";
+import {
+  type AgentEvent, type Answer, type Match, type Moment,
+  chartUrl, chatSocket, getMatches, getMoments, reportUrl,
+} from "@/lib/api";
 
 type Turn = { id: number; question: string; events: AgentEvent[]; answer?: Answer; error?: string };
 
@@ -21,11 +27,14 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<"charts" | "report">("charts");
   const [apiError, setApiError] = useState<string | null>(null);
+  const [moments, setMoments] = useState<Moment[]>([]);
+  const [intro, setIntro] = useState(true);
   const ws = useRef<WebSocket | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     getMatches().then(setMatches).catch((e) => setApiError(`Backend not reachable: ${e}`));
+    getMoments().then(setMoments).catch(() => setIntro(false));
     return () => ws.current?.close();
   }, []);
   useEffect(() => {
@@ -49,7 +58,7 @@ export default function Home() {
     });
   }
 
-  async function ask(question: string) {
+  async function ask(question: string, forMatch: number | null = matchId) {
     const q = question.trim();
     if (!q || busy) return;
     const id = Date.now();
@@ -61,9 +70,13 @@ export default function Home() {
       s.onmessage = (m) => {
         const e = JSON.parse(m.data) as AgentEvent;
         if (e.type === "answer") {
-          update(id, (t) => ({ ...t, answer: e.answer }));
-          if (e.answer.charts.length) setTab("charts");
-          setBusy(false);
+          // Hold the build-up's goal for a moment before the answer replaces it.
+          const show = () => {
+            update(id, (t) => ({ ...t, answer: e.answer }));
+            if (e.answer.charts.length) setTab("charts");
+            setBusy(false);
+          };
+          if (e.answer.verified) setTimeout(show, 900); else show();
         } else if (e.type === "error") {
           update(id, (t) => ({ ...t, error: e.message }));
           setBusy(false);
@@ -72,15 +85,23 @@ export default function Home() {
         }
       };
       s.onclose = () => setBusy(false);
-      s.send(JSON.stringify({ question: q, match_id: matchId }));
+      s.send(JSON.stringify({ question: q, match_id: forMatch }));
     } catch (e) {
       update(id, (t) => ({ ...t, error: String(e) }));
       setBusy(false);
     }
   }
 
+  function askAbout(m: Moment) {
+    setMatchId(m.match_id);
+    ask(m.question, m.match_id);
+  }
+
+  const penalty = moments.find((m) => m.id === "final-winning-penalty") ?? null;
+
   return (
     <div className="app">
+      {intro && <Intro moment={penalty} onDone={() => setIntro(false)} />}
       <header className="topbar">
         <h1>Football Analyst Agent</h1>
         <select
@@ -105,13 +126,14 @@ export default function Home() {
         <section className="chat" aria-label="Chat">
           <div className="messages">
             {turns.length === 0 && (
-              <div className="empty">
-                <p>Ask about any World Cup 2022 match. Every number is computed from StatsBomb event data and checked before it is shown.</p>
-                <ul>
+              <div className="welcome">
+                <p className="lead">Ask about any World Cup 2022 match. Every number is computed from StatsBomb event data and checked before it is shown.</p>
+                <div className="examples">
                   {EXAMPLES.map((x) => (
-                    <li key={x}><button className="link" onClick={() => ask(x)}>{x}</button></li>
+                    <button key={x} className="chip" onClick={() => ask(x)}>{x}</button>
                   ))}
-                </ul>
+                </div>
+                <MomentsReel moments={moments} onAsk={askAbout} />
               </div>
             )}
             {turns.map((t) => (
@@ -122,7 +144,10 @@ export default function Home() {
                 ) : t.error ? (
                   <div className="msg-bot"><span className="badge bad">Error</span> {t.error}</div>
                 ) : (
-                  <div className="msg-bot"><Progress events={t.events.length ? t.events : [{ type: "stage", stage: "sending" }]} /></div>
+                  <div className="msg-bot pending">
+                    <BuildUp events={t.events} />
+                    <Progress events={t.events.length ? t.events : [{ type: "stage", stage: "sending" }]} />
+                  </div>
                 )}
               </div>
             ))}
