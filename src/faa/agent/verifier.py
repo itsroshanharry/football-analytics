@@ -55,7 +55,7 @@ _NAME_FIELDS = _OWNER_FIELDS | {"home_team", "away_team", "highest", "lowest"}
 _TEXT_FIELDS = frozenset({"stage", "match_date", "date", "title", "label", "kind"})
 # "3-0" (hyphen or en dash): a scoreline pairs two teams' numbers, so neither is
 # attributed alone.
-_SCORELINE = re.compile(r"\d+\s*[-\u2013]\s*\d+")
+_SCORELINE = re.compile(r"\d+(?:\.\d+)?\s*[-\u2013]\s*\d+(?:\.\d+)?")
 # Dicts whose keys are teams or players.
 _KEYED_BY_NAME = frozenset({"values", "score", "stats", "lineups", "counts"})
 # Where a clause ends, for attaching a number to the nearest name.
@@ -201,12 +201,13 @@ Mention = tuple[int, int, set[str]]
 
 
 def _owner_near(pos: int, mentions: list[Mention], seg: tuple[int, int]) -> set[str] | None:
-    """Names of the first mention before `pos` in the segment (the clause's subject:
-    "Belgium's PPDA against Croatia was 21.39" is Belgium's), else the nearest after."""
+    """Names a number may belong to: every name before it in the clause ("Belgium's PPDA
+    against Croatia was 21.39"; "Argentina's shots included Tagliafico at 0.49"), else
+    the nearest name after it. None if the clause names nobody."""
     inside = [m for m in mentions if seg[0] <= m[0] < seg[1]]
     before = [m for m in inside if m[1] <= pos]
     if before:
-        return before[0][2]
+        return set().union(*(m[2] for m in before))
     after = [m for m in inside if m[0] > pos]
     return after[0][2] if after else None
 
@@ -292,7 +293,8 @@ def verify(
             claim = _PRESSED_MORE.search(sentence)
             if not claim:
                 continue
-            subject = _owner_near(start + claim.start(), mentions, (start, end))
+            before = [m for m in mentions if start <= m[0] and m[1] <= start + claim.start()]
+            subject = before[-1][2] if before else None  # who "pressed more"
             for lead, teams in leaders:
                 if subject and lead not in subject and subject & teams:
                     contradictions.append(

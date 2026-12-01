@@ -128,3 +128,14 @@ def test_false_alarms_from_the_first_eval_run() -> None:
     assert verify(text, [change], question="after the 60th minute").ok
     assert not verify(["Which two teams do you mean?"], []).ok
     assert verify(["Which two teams do you mean?"], [], number_words=False).ok
+
+
+def test_attribution_accepts_any_earlier_name_and_decimal_pairs() -> None:
+    """Two correct answers the stricter first-mention rule would have rejected (run-1 replay)."""
+    shots = {"result": {"rows": [{"player": "Nicolás Tagliafico", "team": "Argentina", "xg": 0.49}],
+                        "values": {"Argentina": 2.34}}}  # fmt: skip
+    text = ["Argentina's remaining shots included Nicolás Tagliafico at 0.49 xG."]
+    assert verify(text, [shots]).ok
+    xg = {"result": {"values": {"South Korea": 1.44, "Ghana": 1.23}}}
+    assert verify(["South Korea had higher xG (1.44-1.23)."], [xg]).ok
+    assert not verify(["Ghana 1.44, South Korea 1.23."], [xg]).ok  # still caught
