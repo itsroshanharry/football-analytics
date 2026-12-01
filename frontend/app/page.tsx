@@ -8,11 +8,11 @@ import { Intro } from "@/components/Intro";
 import { MatchPicker } from "@/components/MatchPicker";
 import { MomentsReel } from "@/components/MomentsReel";
 import {
-  type AgentEvent, type Answer, type Match, type Moment,
-  chartUrl, chatSocket, getMatches, getMoments, reportUrl,
+  type AgentEvent, type Answer, type Match, type Moment, type Usage,
+  chartUrl, chatSocket, getMatches, getMoments, getUsage, reportUrl,
 } from "@/lib/api";
 
-type Turn = { id: number; question: string; events: AgentEvent[]; answer?: Answer; error?: string };
+type Turn = { id: number; question: string; events: AgentEvent[]; answer?: Answer; error?: string; limit?: string };
 
 const EXAMPLES = [
   "Who pressed more intensely in the final, by PPDA?",
@@ -31,12 +31,14 @@ export default function Home() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [moments, setMoments] = useState<Moment[]>([]);
   const [intro, setIntro] = useState(true);
+  const [usage, setUsage] = useState<Usage | null>(null);
   const ws = useRef<WebSocket | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     getMatches().then(setMatches).catch((e) => setApiError(`Backend not reachable: ${e}`));
     getMoments().then(setMoments).catch(() => setIntro(false));
+    getUsage().then(setUsage);
     return () => ws.current?.close();
   }, []);
   useEffect(() => {
@@ -77,8 +79,13 @@ export default function Home() {
             update(id, (t) => ({ ...t, answer: e.answer }));
             if (e.answer.charts.length) setTab("charts");
             setBusy(false);
+            getUsage().then(setUsage);
           };
           if (e.answer.verified) setTimeout(show, 900); else show();
+        } else if (e.type === "limit") {
+          update(id, (t) => ({ ...t, limit: e.message }));
+          setBusy(false);
+          getUsage().then(setUsage);
         } else if (e.type === "error") {
           update(id, (t) => ({ ...t, error: e.message }));
           setBusy(false);
@@ -140,6 +147,8 @@ export default function Home() {
                 <div className="msg-user">{t.question}</div>
                 {t.answer ? (
                   <AnswerCard answer={t.answer} events={t.events} />
+                ) : t.limit ? (
+                  <div className="msg-bot"><span className="badge warn">Limit reached</span> {t.limit}</div>
                 ) : t.error ? (
                   <div className="msg-bot"><span className="badge bad">Error</span> {t.error}</div>
                 ) : (
@@ -160,9 +169,18 @@ export default function Home() {
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input); } }}
             />
-            <button className="btn primary" type="submit" disabled={busy || !input.trim()}>
-              {busy ? "Working…" : "Ask"}
-            </button>
+            <div className="composer-side">
+              <button className="btn primary" type="submit" disabled={busy || !input.trim()}>
+                {busy ? "Working…" : "Ask"}
+              </button>
+              {usage && (
+                <span className="meta" title="A limit per visitor keeps this free demo affordable">
+                  {usage.site_open && usage.visitor_budget_left
+                    ? `${usage.questions_left_this_hour} of ${usage.per_hour} left this hour`
+                    : "Daily limit reached"}
+                </span>
+              )}
+            </div>
           </form>
         </section>
 

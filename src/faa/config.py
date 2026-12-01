@@ -73,6 +73,16 @@ class Settings(BaseSettings):
     # Hard stop for one run (probe, eval, report batch) based on measured cost.
     llm_run_budget_usd: float = Field(default=0.50, gt=0, alias="FAA_LLM_RUN_BUDGET_USD")
 
+    # --- Public chat: spend and rate limits (faa.api.limits, ADR-032) -----------
+    chat_question_usd: float = Field(default=0.05, gt=0, alias="FAA_CHAT_QUESTION_USD")
+    chat_visitor_daily_usd: float = Field(default=0.50, gt=0, alias="FAA_CHAT_VISITOR_DAILY_USD")
+    chat_visitor_per_hour: int = Field(default=10, gt=0, alias="FAA_CHAT_VISITOR_PER_HOUR")
+    chat_site_daily_usd: float = Field(default=2.00, gt=0, alias="FAA_CHAT_SITE_DAILY_USD")
+    chat_max_concurrent: int = Field(default=10, gt=0, alias="FAA_CHAT_MAX_CONCURRENT")
+    # Header with the visitor's IP, set by a proxy we trust (CF-Connecting-IP behind
+    # Cloudflare). Unset: the socket's peer address. Never trust it without the proxy.
+    client_ip_header: str | None = Field(default=None, alias="FAA_CLIENT_IP_HEADER")
+
     # --- LLM: credentials (one per provider; only the ones you use are needed) --
     prime_api_key: SecretStr | None = Field(default=None, alias="PRIME_API_KEY")
     prime_team_id: str | None = Field(default=None, alias="PRIME_TEAM_ID")

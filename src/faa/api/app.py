@@ -6,6 +6,7 @@
 - `GET  /api/evidence/{event_id}`, `POST /api/evidence`: the StatsBomb events behind a claim.
 - `GET  /api/charts/{name}`: chart PNGs the agent made.
 - `GET  /api/teams`, `/api/flags/{code}.svg`: the 32 teams' flags and kit colours.
+- `GET  /api/usage`: this visitor's remaining questions (the chat's limits, ADR-032).
 - `WS   /api/chat`: ask the agent; streams progress (stages, tool calls, verifier) and
   then the verified answer with its evidence.
 
@@ -21,11 +22,11 @@ import re
 import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -33,11 +34,12 @@ from pydantic import BaseModel, Field
 
 from faa.agent.graph import Agent
 from faa.agent.tool_backend import ToolBackend
+from faa.api.limits import LimitError, Limits, UsageLedger, client_ip
 from faa.config import REPO_ROOT
 from faa.tools.context import MAX_GET_EVENTS, ToolContext, ToolError
 from faa.tools.registry import call_tool
 
-CHAT_BUDGET_USD = 0.05  # hard cap per question
+MAX_QUESTION_CHARS = 1000
 EVIDENCE_FIELDS = ("id", "match_id", "period", "minute", "second", "type", "team", "player",
                    "position", "outcome", "play_pattern")  # fmt: skip
 _CHART_NAME = re.compile(r"^[\w.-]+\.png$")
@@ -51,6 +53,8 @@ class Services:
     # One metered client per question: (executor, planner, composer) share a budget.
     llm_for_question: Callable[[], Any]
     reports_dir: Path
+    usage: UsageLedger = field(default_factory=lambda: UsageLedger(None, Limits()))
+    client_ip_header: str | None = None
 
 
 class EvidenceIn(BaseModel):
@@ -66,11 +70,24 @@ def _real_services() -> tuple[Services, Any]:
     s = get_settings()
     recorder = JsonlRecorder(s.logs_dir / "api" / "llm-calls.jsonl")
 
+    limits = Limits(
+        per_question_usd=s.chat_question_usd,
+        visitor_daily_usd=s.chat_visitor_daily_usd,
+        visitor_per_hour=s.chat_visitor_per_hour,
+        site_daily_usd=s.chat_site_daily_usd,
+        max_concurrent=s.chat_max_concurrent,
+    )
+
     def llm() -> Any:
-        return MeteredClient(get_app_llm_client(settings=s), CostMeter(CHAT_BUDGET_USD), recorder)
+        return MeteredClient(
+            get_app_llm_client(settings=s), CostMeter(limits.per_question_usd), recorder
+        )
 
     tools = MCPTools()
-    return Services(ToolContext.from_settings(), tools, llm, s.data_dir / "reports"), tools
+    usage = UsageLedger(s.data_dir / "usage" / "chat.sqlite", limits)
+    svc = Services(ToolContext.from_settings(), tools, llm, s.data_dir / "reports", usage,
+                   s.client_ip_header)  # fmt: skip
+    return svc, tools
 
 
 def _evidence_rows(ctx: ToolContext, ids: list[str]) -> list[dict[str, Any]]:
@@ -227,11 +244,21 @@ def create_app(
             raise HTTPException(404, "no such chart")
         return FileResponse(path, media_type="image/png")
 
+    @app.get("/api/usage")
+    def usage(request: Request) -> dict[str, Any]:
+        s = svc()
+        peer = request.client.host if request.client else None
+        return s.usage.status(s.usage.visitor(client_ip(request.headers, peer, s.client_ip_header)))
+
     @app.websocket("/api/chat")
     async def chat(ws: WebSocket) -> None:
         """Client sends {"question": str, "match_id": int | null}; server sends progress
-        events, then {"type": "answer", "answer": {...}}. One question at a time."""
+        events, then {"type": "answer", "answer": {...}}, or {"type": "limit", ...} when
+        a spend or rate limit applies (ADR-032). One question at a time."""
         await ws.accept()
+        s = svc()
+        peer = ws.client.host if ws.client else None
+        visitor = s.usage.visitor(client_ip(ws.headers, peer, s.client_ip_header))
         try:
             while True:
                 msg = await ws.receive_json()
@@ -239,7 +266,23 @@ def create_app(
                 if not question:
                     await ws.send_json({"type": "error", "message": "empty question"})
                     continue
-                await ws.send_json({"type": "answer", "answer": await _ask(ws, question, msg)})
+                if len(question) > MAX_QUESTION_CHARS:
+                    await ws.send_json({"type": "error", "message":
+                                        f"Please keep questions under {MAX_QUESTION_CHARS} "
+                                        "characters."})  # fmt: skip
+                    continue
+                try:
+                    reservation = s.usage.start(visitor)
+                except LimitError as d:
+                    await ws.send_json(d.as_event())
+                    continue
+                cost: float | None = None
+                try:
+                    answer = await _ask(ws, question, msg)
+                    cost = answer.get("cost_usd")
+                finally:
+                    s.usage.finish(reservation, cost)
+                await ws.send_json({"type": "answer", "answer": answer})
         except WebSocketDisconnect:
             return
 

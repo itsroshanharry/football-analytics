@@ -74,6 +74,23 @@ def test_teams_and_flags(ctx: ToolContext, tmp_path: Path) -> None:
         assert c.get("/api/flags/..%2Fteams.json").status_code == 404
 
 
+def test_chat_limits_stop_the_agent_before_it_spends(ctx: ToolContext, tmp_path: Path) -> None:
+    from faa.api.limits import Limits, UsageLedger
+
+    llm = ScriptedLLMClient([])  # would fail if the agent ran
+    services = Services(ctx, InProcessTools(ctx), lambda: llm, tmp_path / "reports",
+                        UsageLedger(None, Limits(visitor_per_hour=1)))  # fmt: skip
+    services.usage.start(services.usage.visitor("testclient"))  # one question already asked
+    with TestClient(create_app(services)) as c:
+        assert c.get("/api/usage").json()["questions_left_this_hour"] == 0
+        with c.websocket_connect("/api/chat") as ws:
+            ws.send_json({"question": "How many shots did Northland have?", "match_id": 1001})
+            event = ws.receive_json()
+            assert event["type"] == "limit" and event["reason"] == "hourly"
+            ws.send_json({"question": "x" * 1001})
+            assert "under 1000" in ws.receive_json()["message"]
+
+
 def test_chat_streams_progress_then_a_verified_answer(ctx: ToolContext, tmp_path: Path) -> None:
     plan = _text({"category": "metric", "plan": ["compute_metric shots"], "clarifying_question": "",
                   "reason": "", "filters": {"team": "Northland", "player": None, "period": None,

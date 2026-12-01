@@ -43,6 +43,7 @@ export type AgentEvent =
   | { type: "tool_result"; tool: string; ok: boolean; error: string | null; n_event_ids: number }
   | { type: "verifier"; ok: boolean; unsupported: string[]; misattributed: string[]; contradictions: string[] }
   | { type: "answer"; answer: Answer }
+  | { type: "limit"; reason: string; message: string; retry_after_s: number }
   | { type: "error"; message: string };
 
 export type EventRow = {
@@ -126,4 +127,15 @@ export async function getMoments(): Promise<Moment[]> {
   const r = await fetch(`${API_URL}/api/moments`);
   if (!r.ok) throw new Error(`moments: ${r.status}`);
   return (await r.json()).moments as Moment[];
+}
+
+export type Usage = { questions_left_this_hour: number; visitor_budget_left: boolean; site_open: boolean; per_hour: number };
+
+export async function getUsage(): Promise<Usage | null> {
+  try {
+    const r = await fetch(`${API_URL}/api/usage`);
+    return r.ok ? ((await r.json()) as Usage) : null;
+  } catch {
+    return null;
+  }
 }
