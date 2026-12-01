@@ -7,11 +7,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Moment } from "@/lib/api";
 import { PitchLines } from "@/components/Pitch";
-import { useReducedMotion } from "@/components/Replay";
+import { ring, useReducedMotion } from "@/components/Replay";
+import { Fixture, Flag } from "@/components/Flag";
+import { useTeams } from "@/lib/teams";
 
 const SEEN_KEY = "faa-intro-seen";
 const T = { shot: 0.9, shotEnd: 1.55, huddle: 1.9, out: 3.9, end: 4.8 }; // seconds
-const CONFETTI = ["#75aadb", "#ffffff", "#f6b40e", "#75aadb", "#ffffff"];
+const CONFETTI = ["#75aadb", "#ffffff", "#f6b40e"]; // until the team table loads
 
 function ease(p: number): number {
   const c = Math.max(0, Math.min(1, p));
@@ -20,6 +22,7 @@ function ease(p: number): number {
 
 export function Intro({ moment, onDone }: { moment: Moment | null; onDone: () => void }) {
   const reduced = useReducedMotion();
+  const teams = useTeams();
   const [t, setT] = useState(0);
   const finished = useRef(false);
 
@@ -62,7 +65,7 @@ export function Intro({ moment, onDone }: { moment: Moment | null; onDone: () =>
   const confetti = useMemo(
     () => Array.from({ length: 70 }, (_, i) => ({
       left: (i * 37) % 100, delay: (i % 10) * 0.12, dur: 1.8 + (i % 7) * 0.25,
-      color: CONFETTI[i % CONFETTI.length], rot: (i * 53) % 360,
+      shade: i, rot: (i * 53) % 360,
     })),
     [],
   );
@@ -86,6 +89,9 @@ export function Intro({ moment, onDone }: { moment: Moment | null; onDone: () =>
   const score = moment.shootout;
   const winner = score ? Object.entries(score).sort((a, b) => b[1] - a[1])[0] : null;
   const loser = score ? Object.entries(score).sort((a, b) => a[1] - b[1])[0] : null;
+  const palette = (winner && teams[winner[0]]?.flag_colors) || CONFETTI;
+  const kit = moment.colors?.attack ?? "var(--attack)";
+  const keeperKit = moment.colors?.keeper ?? "var(--keeper)";
   // Camera: tight on the box, then pull back to the whole pitch.
   const vb = {
     x: 70 - 73 * pOut, y: 6 - 9 * pOut, w: 56 + 70 * pOut, h: 68 + 18 * pOut,
@@ -96,35 +102,43 @@ export function Intro({ moment, onDone }: { moment: Moment | null; onDone: () =>
       onClick={finish} role="dialog" aria-label="Intro: the winning penalty of the 2022 final">
       <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} className="intro-pitch" preserveAspectRatio="xMidYMid slice">
         <PitchLines />
-        <circle cx={keeper.x} cy={keeper.y + dive} r={1.1} fill="var(--keeper)" stroke="#fff" strokeWidth={0.25} />
+        <circle cx={keeper.x} cy={keeper.y + dive} r={1.1} fill={keeperKit} stroke={ring(keeperKit)} strokeWidth={0.25} />
         {runners.map((r, i) => {
           const p = ease((t - T.huddle - r.delay) / 1.0);
           const tx = shot.x + Math.cos(i) * 1.4;
           const ty = shot.y + Math.sin(i) * 1.4;
           return (
             <circle key={i} cx={r.x + (tx - r.x) * p} cy={r.y + (ty - r.y) * p} r={1.0}
-              fill="var(--attack)" stroke="#fff" strokeWidth={0.2} opacity={pHuddle > 0 ? 1 : 0} />
+              fill={kit} stroke={ring(kit)} strokeWidth={0.2} opacity={pHuddle > 0 ? 1 : 0} />
           );
         })}
-        <circle cx={shot.x} cy={shot.y} r={1.15} fill="var(--attack)" stroke="#fff" strokeWidth={0.25} />
+        <circle cx={shot.x} cy={shot.y} r={1.15} fill={kit} stroke={ring(kit)} strokeWidth={0.25} />
         <circle cx={ball.x} cy={ball.y} r={0.55} fill="#fff" stroke="#111" strokeWidth={0.15} />
         {scored && <rect x={120} y={36} width={2.4} height={8} fill="var(--shot)" className="net-ripple" />}
       </svg>
       {scored && (
         <div className="confetti" aria-hidden>
           {confetti.map((c, i) => (
-            <i key={i} style={{ left: `${c.left}%`, background: c.color, animationDelay: `${c.delay}s`,
+            <i key={i} style={{ left: `${c.left}%`, background: palette[c.shade % palette.length], animationDelay: `${c.delay}s`,
               animationDuration: `${c.dur}s`, transform: `rotate(${c.rot}deg)` }} />
           ))}
         </div>
       )}
       <div className="intro-caption" style={{ opacity: Math.min(1, t / 0.6) }}>
+        <div className="intro-fixture">
+          <Fixture home={moment.home_team} away={moment.away_team}
+            homeScore={moment.home_score} awayScore={moment.away_score} size={18} />
+        </div>
         <div className="intro-kicker">{moment.stage} · {moment.stadium ?? ""} · {moment.date}</div>
         {!scored && <div className="intro-title">Penalty shootout. {moment.player} steps up.</div>}
         {scored && (
           <div className="intro-title">
             {moment.player} scores.{" "}
-            {winner && loser && <>{winner[0]} win {winner[1]}–{loser[1]} on penalties.</>}
+            {winner && loser && (
+              <span className="intro-winner">
+                <Flag team={winner[0]} size={30} />{winner[0]} win {winner[1]}–{loser[1]} on penalties.
+              </span>
+            )}
           </div>
         )}
         <div className="intro-source">Replayed from StatsBomb event data · Data: StatsBomb</div>

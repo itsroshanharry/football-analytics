@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { AnswerCard, Progress } from "@/components/AnswerCard";
 import { BuildUp } from "@/components/BuildUp";
+import { Fixture } from "@/components/Flag";
 import { Intro } from "@/components/Intro";
+import { MatchPicker } from "@/components/MatchPicker";
 import { MomentsReel } from "@/components/MomentsReel";
 import {
   type AgentEvent, type Answer, type Match, type Moment,
@@ -104,18 +106,7 @@ export default function Home() {
       {intro && <Intro moment={penalty} onDone={() => setIntro(false)} />}
       <header className="topbar">
         <h1>Football Analyst Agent</h1>
-        <select
-          aria-label="Match"
-          value={matchId ?? ""}
-          onChange={(e) => setMatchId(e.target.value ? Number(e.target.value) : null)}
-        >
-          <option value="">All of FIFA World Cup 2022</option>
-          {matches.map((m) => (
-            <option key={m.match_id} value={m.match_id}>
-              {m.stage}: {m.home_team} {m.home_score}–{m.away_score} {m.away_team}
-            </option>
-          ))}
-        </select>
+        <MatchPicker matches={matches} value={matchId} onChange={setMatchId} />
         <button className="btn" disabled={!match} onClick={() => setTab("report")}>
           Post-match report
         </button>
@@ -124,6 +115,14 @@ export default function Home() {
 
       <div className="main">
         <section className="chat" aria-label="Chat">
+          {match && (
+            <div className="scoreboard" aria-label="Selected match">
+              <span className="scoreboard-stage">{match.stage} · {match.match_date}</span>
+              <Fixture home={match.home_team} away={match.away_team}
+                homeScore={match.home_score} awayScore={match.away_score} size={20} />
+              <button className="link" onClick={() => setMatchId(null)}>All matches</button>
+            </div>
+          )}
           <div className="messages">
             {turns.length === 0 && (
               <div className="welcome">

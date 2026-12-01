@@ -8,8 +8,14 @@ import { useEffect, useRef, useState } from "react";
 import type { Moment, MomentStep } from "@/lib/api";
 import { PitchLines } from "@/components/Pitch";
 
-const ATTACK = "var(--attack)";
-const DEFEND = "var(--defend)";
+/** A ring that contrasts the fill: dark around white shirts, white around the rest. */
+export function ring(fill: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(fill);
+  if (!m) return "#fff";
+  const n = parseInt(m[1], 16);
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.7 ? "#111" : "#fff";
+}
 
 function stepDuration(s: MomentStep): number {
   const d = Math.hypot(s.end_x - s.x, s.end_y - s.y);
@@ -84,6 +90,10 @@ export function Replay({
   const after = finished ? Math.min(1, (t - total) / 0.5) : 0;
   const goal = moment.outcome === "Goal";
   const viewBox = zoom ? "78 8 46 64" : "-3 -3 126 86";
+  // Kit colours chosen server-side to stay apart from each other and the pitch.
+  const ATTACK = moment.colors?.attack ?? "var(--attack)";
+  const DEFEND = moment.colors?.defend ?? "var(--defend)";
+  const KEEPER = moment.colors?.keeper ?? "var(--keeper)";
 
   return (
     <svg viewBox={viewBox} className="replay" role="img"
@@ -91,16 +101,23 @@ export function Replay({
       <PitchLines />
       {/* the build-up so far */}
       {done.map((s, k) => (
-        <line key={k} x1={s.x} y1={s.y} x2={s.end_x} y2={s.end_y}
-          stroke={s.type === "Shot" ? "var(--shot)" : ATTACK}
-          strokeWidth={s.type === "Shot" ? 0.7 : 0.45}
-          strokeDasharray={s.type === "Carry" ? "1 1" : undefined}
-          opacity={s.type === "Shot" ? 1 : 0.75} />
+        <g key={k}>
+          {/* a halo so dark kits (France navy) still read on the grass */}
+          {s.type !== "Shot" && ring(ATTACK) === "#fff" && (
+            <line x1={s.x} y1={s.y} x2={s.end_x} y2={s.end_y} stroke="rgba(255,255,255,.55)"
+              strokeWidth={0.95} strokeDasharray={s.type === "Carry" ? "1 1" : undefined} />
+          )}
+          <line x1={s.x} y1={s.y} x2={s.end_x} y2={s.end_y}
+            stroke={s.type === "Shot" ? "var(--shot)" : ATTACK}
+            strokeWidth={s.type === "Shot" ? 0.7 : 0.5}
+            strokeDasharray={s.type === "Carry" ? "1 1" : undefined}
+            opacity={s.type === "Shot" ? 1 : 0.9} />
+        </g>
       ))}
       {/* the player on the ball */}
       {step && !finished && (
         <g>
-          <circle cx={step.x} cy={step.y} r={1.6} fill={ATTACK} stroke="#fff" strokeWidth={0.3} />
+          <circle cx={step.x} cy={step.y} r={1.6} fill={ATTACK} stroke={ring(ATTACK)} strokeWidth={0.3} />
           {labels && (
             <text x={step.x} y={step.y - 2.6} className="replay-label" textAnchor="middle">{step.player}</text>
           )}
@@ -109,8 +126,8 @@ export function Replay({
       {/* positions at the shot */}
       {finished && moment.frame.map((f, k) => (
         <circle key={k} cx={f.x} cy={f.y} r={f.actor ? 1.7 : 1.4}
-          fill={f.teammate ? ATTACK : f.keeper ? "var(--keeper)" : DEFEND}
-          stroke="#fff" strokeWidth={0.25} opacity={after} />
+          fill={f.teammate ? ATTACK : f.keeper ? KEEPER : DEFEND}
+          stroke={ring(f.teammate ? ATTACK : f.keeper ? KEEPER : DEFEND)} strokeWidth={0.25} opacity={after} />
       ))}
       {/* the ball */}
       <circle cx={ball.x} cy={ball.y} r={0.9} fill="#fff" stroke="#111" strokeWidth={0.2} />

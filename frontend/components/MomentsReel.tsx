@@ -5,6 +5,7 @@
 
 import { useState } from "react";
 import type { Moment } from "@/lib/api";
+import { Fixture, Flag } from "@/components/Flag";
 import { Replay } from "@/components/Replay";
 
 function when(m: Moment): string {
@@ -23,7 +24,14 @@ function Card({ m, autoplay, onAsk }: { m: Moment; autoplay: boolean; onAsk: (m:
       </div>
       <div className="moment-body">
         <h3>{m.title}</h3>
-        <div className="meta">{m.match} · {m.stage} · {when(m)}</div>
+        <div className="moment-fixture">
+          <Fixture home={m.home_team} away={m.away_team} homeScore={m.home_score} awayScore={m.away_score} size={12} />
+        </div>
+        <div className="meta">{m.stage} · {when(m)}</div>
+        <div className="kit-legend" aria-label="Colours in the replay">
+          <span><i style={{ background: m.colors.attack }} /><Flag team={m.team} size={10} />{m.team}</span>
+          <span><i style={{ background: m.colors.defend }} /><Flag team={m.opponent} size={10} />{m.opponent}</span>
+        </div>
         <div className="moment-actions">
           <button className="link" onClick={() => setRun(run + 1)}>Replay</button>
           <button className="btn small" onClick={() => onAsk(m)}>Ask about this</button>

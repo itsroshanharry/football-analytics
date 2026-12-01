@@ -108,6 +108,12 @@ export type Moment = {
   stadium: string | null;
   period: number;
   team: string;
+  home_team: string;
+  away_team: string;
+  home_score: number;
+  away_score: number;
+  opponent: string;
+  colors: { attack: string; defend: string; keeper: string };
   player: string;
   outcome: string;
   clock_minute: number;

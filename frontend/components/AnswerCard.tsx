@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { BuildUp } from "@/components/BuildUp";
+import { WithFlags } from "@/components/Flag";
 import { type AgentEvent, type Answer, type EventRow, getEvidence } from "@/lib/api";
 
 const STATUS: Record<Answer["status"], { label: string; tone: "ok" | "warn" | "bad" }> = {
@@ -71,7 +72,7 @@ export function AnswerCard({ answer, events }: { answer: Answer; events: AgentEv
       <p>{answer.answer}</p>
       {answer.key_numbers.length > 0 && (
         <div className="keys">
-          {answer.key_numbers.map((k, i) => <span key={i}>{k.label}: {k.value}</span>)}
+          {answer.key_numbers.map((k, i) => <span key={i}><WithFlags text={k.label} />: {k.value}</span>)}
         </div>
       )}
       {answer.evidence.length > 0 && (
