@@ -172,6 +172,9 @@ def run(
     budget_usd: float | None = typer.Option(None, help="Hard cap on measured spend"),
     concurrency: int | None = typer.Option(None, help="Questions in flight (default 8)"),
     resume: Path | None = typer.Option(None, help="Results JSONL to continue"),
+    only_failed: Path | None = typer.Option(
+        None, help="Only the questions this past run got wrong (re-check fixes cheaply)"
+    ),
     approved: bool = typer.Option(False, help="Owner approved a run projected above $1"),
     dry_run: bool = typer.Option(False, help="Show the projection and stop"),
     judge: bool = typer.Option(True, help="Let the LLM judge re-check disputed misses"),
@@ -189,6 +192,17 @@ def run(
     s = get_settings()
     spec = model or s.llm_eval_model
     questions = take(load_bank(bank), subset)
+    if only_failed:
+        from faa.evals.run import load_answers
+
+        past_bank = load_answers(only_failed)[0]["bank"]
+        _, past = score_run(load_bank(past_bank), only_failed)
+        failed = {i.id for i in past if i.scored and not i.correct}
+        questions = [q for q in questions if q.id in failed]
+        missing = failed - {q.id for q in questions}
+        typer.echo(f"Re-running {len(questions)} failed questions from {only_failed.name}")
+        if missing:
+            typer.echo(f"  not in this bank (resampled): {sorted(missing)}")
     budget = budget_usd if budget_usd is not None else s.llm_run_budget_usd
     per_q, n = projected_cost(spec)
     typer.echo(f"{len(questions)} questions on {spec}; budget ${budget:.2f}")
