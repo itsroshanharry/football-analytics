@@ -292,7 +292,7 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   These can misjudge unusual phrasing ("France were out-pressed by Argentina" names France first). `faa eval score --show-wrong` lists every miss for inspection, and scoring can be re-run on stored answers without new LLM calls.
 - **Runner:** one model, no fallback (ADR-025); concurrency 8; appends answers as they arrive and can resume; provider errors and budget stops are not scored; final answers are re-verified against re-run tool outputs to measure the hallucinated-number rate.
 - **Spend control:** the projection comes from the model's own past answers. The run won't start above the budget, or above $1 without `--approved`.
-- **CI gate:** deferred; the owner will decide later (secret, cost per PR, trigger).
+- **CI gate and baseline:** deferred to the final phase (owner's call, 2026-12-01), so ongoing changes don't pay for gate runs. The baseline is recorded then, from one full run on the final code. Until then, fixes are checked with targeted re-runs and free offline replays. When added, the gate triggers only on `agent/`, `tools/`, `metrics/` and prompt paths, never on frontend or docs.
 
 ## ADR-027: An LLM judge only for disputed misses; gemini-2.5-flash
 - **Date:** 2026-11-29 · **Phase:** 5 · **Status:** Accepted
