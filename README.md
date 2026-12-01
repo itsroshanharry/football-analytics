@@ -134,3 +134,7 @@ Data: StatsBomb.
 <img src="src/faa/assets/statsbomb_logo.png" alt="StatsBomb logo" height="32">
 
 This project uses [StatsBomb Open Data](https://github.com/statsbomb/open-data) under the StatsBomb Public Data User Agreement. It is a non-commercial research and portfolio project. Any analysis or conclusions here are not necessarily the opinions or analytical insights of StatsBomb. The raw data is not redistributed in this repository or by the demo. Country flags are from [flag-icons](https://github.com/lipis/flag-icons) (MIT).
+
+## Licence
+
+The source code is released under the [MIT License](LICENSE), © 2026 Roshan Kumar Kola. StatsBomb data and the outputs derived from it (charts, screenshots, reports, the eval bank's answers and model results) are not covered by it: they remain under the StatsBomb Public Data User Agreement, including its non-commercial condition.
