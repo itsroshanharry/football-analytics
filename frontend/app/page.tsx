@@ -6,10 +6,11 @@ import { Move } from "@/components/BuildUp";
 import { Fixture } from "@/components/Flag";
 import { Intro } from "@/components/Intro";
 import { MatchPicker } from "@/components/MatchPicker";
+import { ReportPanel } from "@/components/ReportPanel";
 import { MomentsReel } from "@/components/MomentsReel";
 import {
   type AgentEvent, type Answer, type Match, type Moment, type Usage,
-  chartUrl, chatSocket, getMatches, getMoments, getUsage, reportUrl,
+  chartUrl, chatSocket, getMatches, getMoments, getUsage,
 } from "@/lib/api";
 
 type Turn = { id: number; question: string; events: AgentEvent[]; answer?: Answer; error?: string; limit?: string };
@@ -196,12 +197,7 @@ export default function Home() {
               ) : (
                 <p className="meta">Charts the agent draws appear here. Try “Show me France’s pass network in the final.”</p>
               ))}
-            {tab === "report" &&
-              (match ? (
-                <iframe title="Post-match report" src={reportUrl(match.match_id)} />
-              ) : (
-                <p className="meta">Pick a match above to see its post-match report.</p>
-              ))}
+            {tab === "report" && <ReportPanel matches={matches} match={match} onPick={setMatchId} />}
           </div>
         </aside>
       </div>
