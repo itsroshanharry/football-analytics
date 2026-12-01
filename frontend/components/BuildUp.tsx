@@ -6,6 +6,7 @@
 
 import type { AgentEvent } from "@/lib/api";
 import { PitchLines } from "@/components/Pitch";
+import { progressLine } from "@/components/AnswerCard";
 
 type Spot = { x: number; y: number; label: string; kind: "kick" | "pass" | "shot" | "back" | "goal" | "fail" };
 
@@ -58,9 +59,49 @@ export function BuildUp({ events }: { events: AgentEvent[] }) {
           <circle r={1.3} fill="#fff" stroke="#111" strokeWidth={0.25} />
         </g>
         {scored && <rect x={120} y={36} width={2.4} height={8} fill="var(--shot)" className="net-ripple" />}
-        <text x={ball.x > 90 ? 90 : ball.x} y={ball.y - 4} className="replay-label buildup-label"
+        <text x={Math.min(104, Math.max(16, ball.x))} y={ball.y - 4} className="replay-label buildup-label"
           textAnchor="middle">{ball.label}</text>
       </svg>
+    </div>
+  );
+}
+
+// The stages of an answer, as the steps of the move.
+const PHASES = ["Question", "Plan", "Data", "Write", "Verify"];
+
+function phase(events: AgentEvent[]): number {
+  let p = 0;
+  for (const e of events) {
+    if (e.type === "plan" || (e.type === "stage" && e.stage === "planning")) p = Math.max(p, 1);
+    if (e.type === "tool_call" || (e.type === "stage" && e.stage === "fetching data")) p = Math.max(p, 2);
+    if (e.type === "stage" && e.stage === "writing the answer") p = Math.max(p, 3);
+    if (e.type === "verifier") p = e.ok ? 5 : 4;
+  }
+  return p;
+}
+
+/** The move as a big card while the agent works; it shrinks to a thumbnail beside the
+ * answer once it is done. */
+export function Move({ events, done }: { events: AgentEvent[]; done: boolean }) {
+  const p = phase(events);
+  const lines = events.map(progressLine).filter((l): l is string => !!l);
+  const now = lines[lines.length - 1] ?? "Sending…";
+  const calls = events.filter((e) => e.type === "tool_call").length;
+  return (
+    <div className={`move ${done ? "done" : "live"}`} aria-live="polite">
+      <BuildUp events={events} />
+      {!done && (
+        <div className="move-caption">
+          <ol className="move-steps" aria-label="Progress">
+            {PHASES.map((name, i) => (
+              <li key={name} className={i < p ? "past" : i === p ? "now" : undefined}>
+                {name}{i === 2 && calls ? ` (${calls})` : ""}
+              </li>
+            ))}
+          </ol>
+          <div className="move-now">{p >= 5 ? "Verified: every number checked" : now}</div>
+        </div>
+      )}
     </div>
   );
 }

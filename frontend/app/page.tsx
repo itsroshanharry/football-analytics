@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AnswerCard, Progress } from "@/components/AnswerCard";
-import { BuildUp } from "@/components/BuildUp";
+import { AnswerCard } from "@/components/AnswerCard";
+import { Move } from "@/components/BuildUp";
 import { Fixture } from "@/components/Flag";
 import { Intro } from "@/components/Intro";
 import { MatchPicker } from "@/components/MatchPicker";
@@ -145,16 +145,14 @@ export default function Home() {
             {turns.map((t) => (
               <div key={t.id} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <div className="msg-user">{t.question}</div>
-                {t.answer ? (
-                  <AnswerCard answer={t.answer} events={t.events} />
-                ) : t.limit ? (
+                {t.limit ? (
                   <div className="msg-bot"><span className="badge warn">Limit reached</span> {t.limit}</div>
                 ) : t.error ? (
                   <div className="msg-bot"><span className="badge bad">Error</span> {t.error}</div>
                 ) : (
-                  <div className="msg-bot pending">
-                    <BuildUp events={t.events} />
-                    <Progress events={t.events.length ? t.events : [{ type: "stage", stage: "sending" }]} />
+                  <div className="turn-bot">
+                    <Move events={t.events.length ? t.events : [{ type: "stage", stage: "sending" }]} done={!!t.answer} />
+                    {t.answer && <AnswerCard answer={t.answer} events={t.events} />}
                   </div>
                 )}
               </div>

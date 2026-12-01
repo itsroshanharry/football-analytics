@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { BuildUp } from "@/components/BuildUp";
 import { WithFlags } from "@/components/Flag";
 import { type AgentEvent, type Answer, type EventRow, getEvidence } from "@/lib/api";
 
@@ -14,7 +13,7 @@ const STATUS: Record<Answer["status"], { label: string; tone: "ok" | "warn" | "b
   provider_error: { label: "Model provider error", tone: "bad" },
 };
 
-function progressLine(e: AgentEvent): string | null {
+export function progressLine(e: AgentEvent): string | null {
   switch (e.type) {
     case "stage":
       return e.stage[0].toUpperCase() + e.stage.slice(1) + "…";
@@ -80,10 +79,8 @@ export function AnswerCard({ answer, events }: { answer: Answer; events: AgentEv
       )}
       {open && (
         <div className="evidence">
-          <div className="pending" style={{ marginBottom: 8 }}>
-            <BuildUp events={events} />
-            <Progress events={events} />
-          </div>
+          <div><strong>How it was answered</strong></div>
+          <Progress events={events} />
           <div><strong>Tool calls</strong></div>
           <ul>
             {answer.evidence.map((e, i) => (
