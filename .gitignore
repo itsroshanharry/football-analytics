@@ -46,3 +46,7 @@ Thumbs.db
 
 # Local secret notes (contain API keys)
 prime-inference-rules.md
+frontend/out/
+frontend/.next-dev/
+frontend/.env.local
+frontend/tsconfig.tsbuildinfo

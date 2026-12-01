@@ -23,10 +23,12 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from faa.agent.graph import Agent
 from faa.agent.tool_backend import ToolBackend
+from faa.config import REPO_ROOT
 from faa.tools.context import MAX_GET_EVENTS, ToolContext, ToolError
 from faa.tools.registry import call_tool
 
@@ -34,6 +36,7 @@ CHAT_BUDGET_USD = 0.05  # hard cap per question
 EVIDENCE_FIELDS = ("id", "match_id", "period", "minute", "second", "type", "team", "player",
                    "position", "outcome", "play_pattern")  # fmt: skip
 _CHART_NAME = re.compile(r"^[\w.-]+\.png$")
+UI_DIR = REPO_ROOT / "frontend" / "out"  # `npm run build` in frontend/ (a static export)
 
 
 @dataclass
@@ -81,7 +84,10 @@ def _chart_url(image_ref: str) -> str:
 
 
 def create_app(
-    services: Services | None = None, *, cors_origins: list[str] | None = None
+    services: Services | None = None,
+    *,
+    cors_origins: list[str] | None = None,
+    ui_dir: Path | None = UI_DIR,
 ) -> FastAPI:
     """The app. Tests pass `services` (in-process tools, a scripted LLM); otherwise the
     lifespan starts the MCP tool server and builds the real clients."""
@@ -201,4 +207,7 @@ def create_app(
         a["charts"] = [_chart_url(c) for c in a["charts"]]
         return a
 
+    # The built UI, on the same origin as the API (mounted last, so /api wins).
+    if ui_dir is not None and ui_dir.is_dir():
+        app.mount("/", StaticFiles(directory=ui_dir, html=True), name="ui")
     return app
