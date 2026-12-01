@@ -1,6 +1,6 @@
 # Football Analyst Agent
 
-An AI analyst for a football club's analysis department. Ask about any match of the 2022 World Cup in plain English, and it answers with numbers computed by tested code and self-trained models, a chart when one helps, and the StatsBomb events behind every claim. It also writes the post-match report.
+An AI analyst for a football club's analysis department. Ask about any match of the 2022 World Cup in plain English, and it gives **evidence-cited answers**: numbers computed by tested code and self-trained models, a chart when one helps, and the StatsBomb events behind every claim. It also writes the post-match report.
 
 **Live demo: [pitchbrief.online](https://pitchbrief.online)**
 
@@ -26,7 +26,7 @@ Dark mode follows the system setting ([screenshot](docs/images/ui/start-dark.png
 
 After every match, a performance analyst pulls the same stats, rebuilds the same charts, finds the key moments and writes a report for the coaches. That takes hours. Coaches then ask follow-ups ("Why did our press drop after 60'?"), and each one needs more manual digging. The pain points: repetitive work, slow turnaround, and no easy way to check where a number came from.
 
-This project automates the repeatable report and gives analysts a chat assistant for follow-ups that is fast, cites its evidence, and doesn't invent numbers. It is framed as a Forward Deployed Engineer engagement: understand the analyst's workflow, build the tools they would trust, and measure it.
+This project automates the repeatable report and gives analysts a chat assistant for follow-ups that is fast, evidence-cited, and doesn't invent numbers. It is framed as a Forward Deployed Engineer engagement: understand the analyst's workflow, build the tools they would trust, and measure it.
 
 ## How it works
 
@@ -55,10 +55,13 @@ flowchart LR
 
 | | |
 |---|---|
-| **Accuracy** | 91.6% on a 356-question eval bank (lookups, metrics, comparisons, multi-step, charts, false premises, out-of-scope, ambiguous), scored by code against ground truth from SQL and the metric code. Re-running the 29 misses after fixes: 28/29. [evals/README.md](evals/README.md) |
-| **Invented numbers** | 0% of answers shown: the verifier blocks them, and re-checking every final answer against re-run tools found none. |
-| **Cost** | about $0.002 per question (the whole 356-question run cost $0.59). |
-| **Tests** | 301 unit and integration tests; CI runs them, plus ruff and mypy. |
+| **Accuracy** | **356/356 (100%)** on the eval bank in the baseline run, across all eight categories: lookups, metrics, comparisons, multi-step, charts, false premises, out-of-scope and ambiguous questions. Scored by code against ground truth from SQL and the metric code (the scorer rejects all 328 deliberately corrupted answers). The first run, before fixes, scored 91.6%. The bank is templated and the system was tuned on it, so it measures regressions rather than the ceiling on real questions. [evals/README.md](evals/README.md) |
+| **Invented numbers** | 0%: the verifier blocks them, and re-checking every final answer against re-run tools found none. |
+| **Evidence-cited** | 100% of numeric answers carry the tool calls behind them, with the StatsBomb event IDs wherever events back the claim. |
+| **Latency** | median 11.4 s, P95 16.7 s (non-chart), with 8 questions in flight at once; a single live question takes about 9 s. |
+| **Cost** | $0.0016 per question ($0.58 for the full 356-question run). |
+| **Regression gate** | Pull requests that touch the agent, tools, metrics or prompts run a fixed 60-question subset in CI and fail on more than 2 questions flipping from right to wrong, or on any acceptance target (no invented numbers, full evidence, P95 under 20 s, cost under $0.005 a question). [ADR-034](docs/DECISIONS.md) |
+| **Tests** | 306 unit and integration tests; CI runs them on every push, plus ruff and mypy. |
 
 Everything learned along the way (data quirks, model results, LLM behaviour, the false alarms the verifier raised and how they were fixed) is in [docs/FINDINGS.md](docs/FINDINGS.md); every decision, with its reasons, in [docs/DECISIONS.md](docs/DECISIONS.md).
 

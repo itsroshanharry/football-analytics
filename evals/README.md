@@ -62,7 +62,21 @@ Code is the scorer. The judge (`FAA_LLM_JUDGE_MODEL`, default `prime:google/gemi
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 (2026-11-29) | v1 | gpt-6-luna | 91.6% | 90.0% | 0% | 100% | 89.3% | 94.1% | 100% | 91.3% | 21.5 s | $0.587 ($0.0016/q) |
 | 2 (2026-12-01), run 1's 29 failures only (`--only-failed`) | v2 | gpt-6-luna | 28/29 | 25/26 | 0% | n/a | 2/2 | 1/1 | n/a | 100% | 13.3 s | $0.051 |
+| **3 (2026-12-01), the baseline** | v2 | gpt-6-luna | **100%** | 100% | 0% | 100% | 100% | 100% | 100% | 96.6% | 16.7 s | $0.585 ($0.0016/q) |
 
-Run 2 re-checked run 1's failures after the fixes: 28 of 29 now pass. The remaining one was a verifier false alarm ("fell from 50.0 to 21.33 after it against Portugal" attributed 21.33 to Portugal), fixed since. Neither run is the baseline, which is recorded in the final phase (ADR-026).
+Run 2 re-checked run 1's failures after the fixes: 28 of 29 now pass. The remaining one was a verifier false alarm ("fell from 50.0 to 21.33 after it against Portugal" attributed 21.33 to Portugal), fixed since. Neither run is the baseline.
+
+**Run 3 is the baseline** (`results/baseline.json`, code `f16e608`): all 356 questions right, in every category. Checked before trusting it: the scorer marked all 328 deliberately corrupted answers wrong, and spot-checked answers match the bank. The bank is templated and the system was tuned on it, so real visitors' questions will score lower; the bank measures regressions, not the ceiling. Latency P95 (non-chart) was 16.7 s against PLAN.md's 15 s, with 8 questions in flight at once; the target is now 20 s (ADR-034).
 
 Run 1 is not the baseline: most misses were verifier false alarms, a missing tool field and bank ambiguities, all fixed for v2 (FINDINGS A16–A19). The judge overturned none (1 disputed answer, $0.0006).
+
+## The gate (ADR-034)
+
+```bash
+uv run faa eval run --subset 60          # the fixed, stratified gate subset (~$0.10)
+uv run faa eval gate <results.jsonl>     # pass/fail against the baseline; exit 1 on failure
+```
+
+- **Regression:** questions the baseline got right and the candidate gets wrong ("flips"), compared question by question; more than 2 fails the gate (allowing for model sampling). On a full run, any category losing more than 3 points also fails.
+- **Acceptance:** PLAN.md §1.4's targets. Accuracy rates are checked on full runs only (60 questions are too few); every run is held to no invented numbers, evidence on every claim, P95 latency under 20 s and cost under $0.005 a question.
+- **CI:** `.github/workflows/eval-gate.yml` runs the subset on pull requests that touch the agent, tools, metrics, models, LLM code, the harness, the bank or the baseline, and the full bank on demand. It needs the `PRIME_API_KEY` secret and builds the data from StatsBomb's public repo into the repository's private Actions cache (never committed).

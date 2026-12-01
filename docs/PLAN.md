@@ -37,7 +37,7 @@ Imagine the post-match workflow of a performance analyst:
 | Hallucinated-number rate (numbers not traceable to a tool output) | 0% |
 | Correct refusal on out-of-scope / unanswerable questions | ≥ 90% |
 | False-premise questions corrected | ≥ 90% |
-| Chat P95 latency (non-chart questions) | < 15 s |
+| Chat P95 latency (non-chart questions) | < 20 s in the eval (was 15 s; changed by ADR-034 once the baseline existed) |
 | Every numeric claim links to evidence (event IDs / tool output) | 100% |
 
 These are initial targets. Adjust them once baselines exist, and record the changes in `docs/DECISIONS.md`.
