@@ -1,0 +1,20 @@
+# Never send data, keys or local builds into an image (ADR-003).
+data/
+artifacts/
+logs/
+.env
+.env.*
+prime-inference-rules.md
+**/__pycache__/
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+frontend/node_modules/
+frontend/.next/
+frontend/.next-dev/
+frontend/out/
+frontend/.env.local
+notebooks/
+evals/results/
+.git/

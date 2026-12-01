@@ -1,0 +1,48 @@
+# The public deployment (docs/DEPLOY.md): Caddy (HTTPS, the only public ports) in front
+# of the app. Run from /opt/faa on the server:  docker compose up -d --build
+#
+# /opt/faa/.env       keys and limits (never in git, never in the image)
+# /opt/faa/data       the WC 2022 database, reports, charts, the usage ledger
+# /opt/faa/artifacts  the xT grid (and xG models)
+
+name: faa
+
+services:
+  app:
+    build:
+      context: ./src
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      FAA_DATA_DIR: /app/data
+      FAA_LOGS_DIR: /app/logs
+      # Caddy sets X-Real-IP to the visitor's address (Cloudflare's CF-Connecting-IP
+      # when the request came through Cloudflare). The app is not reachable otherwise.
+      FAA_CLIENT_IP_HEADER: X-Real-IP
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts:ro
+      - ./logs:/app/logs
+    expose:
+      - "8000"
+    mem_limit: 4g
+
+  caddy:
+    image: caddy:2.10.0-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      FAA_DOMAIN: ${FAA_DOMAIN:?set FAA_DOMAIN in /opt/faa/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./src/deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
