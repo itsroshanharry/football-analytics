@@ -91,6 +91,8 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 
 | A20 | **Re-checking only the failures is cheap and enough between baselines.** After the fixes, run 1's 29 failures cost $0.05 to re-run: 28 passed. A free offline replay of the new verifier over the 339 previously accepted answers found 0 new rejections, which covers the regression side. The last miss was another attribution false alarm: a name *after* a number ("21.33 after it against Portugal") now owns it only when joined by "for" or "by". | Run 2; replays |
 
+| A21 | **A one-character effect bug crashed the UI with no console error in production.** `useEffect(() => el?.scrollIntoView(...))` returned a value, React tried to call it as a cleanup ("destroy is not a function"), and the production build only showed "Application error". It was found by adding an error boundary that prints the message, then reproducing on a dev server with its own build folder (`NEXT_DIST_DIR`; a dev server sharing `.next` broke the running build). | UI end-to-end check |
+
 ## 4. Process and environment
 
 | # | Finding | What we do now |

@@ -311,5 +311,13 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Set-piece totals** were added to the `set_pieces` metric (`details.totals`, tested), so the report does no arithmetic of its own.
 - **Deviation from PLAN.md §6.6:** not yet triggered automatically after ingestion. A new match needs xG scoring and derived tables first, and xG scoring runs over the whole WC 2022 feature set. With a fixed dataset, on demand is enough; the per-match pipeline is deferred to Phase 8.
 
+## ADR-029: UI as a static Next.js export served by the API; progress streaming
+- **Date:** 2026-12-01 · **Phase:** 6 · **Status:** Accepted
+- **Decision:** the Next.js UI is a static export (`output: "export"`) that `faa api serve` serves from `frontend/out` on the same origin as `/api`. One server to run, no CORS.
+- **Why:** with the UI on port 3000 and the API on 8000, Chromium's local-network-access checks intermittently blocked the cross-port fetch ("Permission was denied for this request to access the loopback address space"). Same origin removes the problem and simplifies the demo.
+- **Streaming:** the chat WebSocket streams the agent's progress (stages, plan, tool calls and results, verifier verdicts), not answer tokens. The answer must pass the verifier before it is shown; streaming draft tokens would show numbers that might be rejected.
+- **Agent tools:** the agent uses the MCP client (ADR-020); read-only endpoints call the tool registry directly (no LLM).
+- **Budget:** $0.05 hard cap per question, the app model with fallbacks (ADR-025).
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
