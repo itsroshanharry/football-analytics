@@ -9,6 +9,9 @@ from typing import Any
 
 from faa.attribution import html_attribution
 from faa.report.build import Report, Section
+from faa.teams import flag_data_uri
+
+RENDER_VERSION = 2  # bump when the page layout changes: cached pages are rebuilt
 
 CSS = """
 :root { --ink:#1d2330; --muted:#5b6474; --line:#e3e6ec; --bg:#ffffff; --panel:#f6f7f9;
@@ -22,6 +25,8 @@ header { border-bottom: 1px solid var(--line); padding-bottom: 16px; margin-bott
 .score { display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; margin:8px 0; }
 .score .team { font-size: 26px; font-weight: 650; }
 .score .home { color: var(--home); } .score .away { color: var(--away); }
+.score .flag { height: 22px; width: auto; border-radius: 3px; box-shadow: 0 0 0 1px var(--line);
+               align-self: center; }
 .score .goals { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .summary { background: var(--panel); border-radius: 8px; padding: 16px 18px; margin: 16px 0; }
 .summary .label { font-size: 12px; color: var(--muted); text-transform: uppercase;
@@ -80,6 +85,11 @@ def _section(s: Section) -> str:
     )
 
 
+def _flag(team: str) -> str:
+    uri = flag_data_uri(team)
+    return f'<img class="flag" src="{uri}" alt="" title="{_e(team)} flag">' if uri else ""
+
+
 def render_html(report: Report) -> str:
     m = report.match
     home, away = m["home_team"], m["away_team"]
@@ -100,12 +110,13 @@ def render_html(report: Report) -> str:
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{_e(title)} | Post-match report</title><style>{CSS}</style></head>
+<title>{_e(title)} | Post-match report</title>
+<meta name="faa-render" content="{RENDER_VERSION}"><style>{CSS}</style></head>
 <body><main>
 <header><div class="meta">FIFA World Cup 2022 · {_e(m["stage"])} · {_e(m["match_date"])} · {_e(m.get("stadium"))}</div>
-<div class="score"><span class="team home">{_e(home)}</span>
+<div class="score">{_flag(home)}<span class="team home">{_e(home)}</span>
 <span class="goals">{_e(m["home_score"])}&ndash;{_e(m["away_score"])}</span>
-<span class="team away">{_e(away)}</span></div>
+<span class="team away">{_e(away)}</span>{_flag(away)}</div>
 <div class="meta">Scores exclude penalty shootouts. Report built in {report.build_seconds:.1f} s.</div>
 </header>
 {summary}

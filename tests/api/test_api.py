@@ -49,6 +49,31 @@ def test_report_is_built_once_then_cached(ctx: ToolContext, tmp_path: Path) -> N
         assert c.get("/api/report/1001").text == r.text
 
 
+def test_stale_report_is_rebuilt_with_its_stored_summary(ctx: ToolContext, tmp_path: Path) -> None:
+    from faa.report.build import Narrative
+    from faa.report.store import narrative_path
+
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    (reports / "1001.html").write_text("<html>an old layout</html>", encoding="utf-8")
+    n = Narrative("Northland had 1 shot.", [{"label": "Shots", "value": "1"}], True, "fake", 1, 0.0)
+    narrative_path(reports, 1001).write_text(json.dumps(n.__dict__), encoding="utf-8")
+    with _client(ctx, tmp_path) as c:
+        page = c.get("/api/report/1001").text
+    assert "an old layout" not in page and "Northland had 1 shot." in page
+    assert 'name="faa-render"' in (reports / "1001.html").read_text(encoding="utf-8")
+
+
+def test_teams_and_flags(ctx: ToolContext, tmp_path: Path) -> None:
+    with _client(ctx, tmp_path) as c:
+        teams = c.get("/api/teams").json()["teams"]
+        assert len(teams) == 32 and teams["Wales"]["flag_url"] == "/api/flags/gb-wls.svg"
+        r = c.get("/api/flags/gb-wls.svg")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+        assert c.get("/api/flags/zz.svg").status_code == 404
+        assert c.get("/api/flags/..%2Fteams.json").status_code == 404
+
+
 def test_chat_streams_progress_then_a_verified_answer(ctx: ToolContext, tmp_path: Path) -> None:
     plan = _text({"category": "metric", "plan": ["compute_metric shots"], "clarifying_question": "",
                   "reason": "", "filters": {"team": "Northland", "player": None, "period": None,

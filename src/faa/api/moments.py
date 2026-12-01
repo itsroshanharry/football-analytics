@@ -12,6 +12,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from faa.teams import kit_colors
 from faa.tools.context import ToolContext
 
 ON_BALL = ("Pass", "Carry", "Dribble", "Shot")
@@ -153,6 +154,7 @@ def resolve(ctx: ToolContext, spec: MomentSpec) -> dict[str, Any] | None:
     key = rows[-1] if spec.pick == "last" else rows[0]
     events = [{**r, "player_name": r.get("player_nickname")} for r in ev.to_dicts()]
     seq = build_sequence(events, key, _frame(ctx, key))
+    opponent = match["away_team"] if key["team"] == match["home_team"] else match["home_team"]
     return {
         "id": spec.id,
         "title": spec.title,
@@ -165,6 +167,12 @@ def resolve(ctx: ToolContext, spec: MomentSpec) -> dict[str, Any] | None:
         "stadium": match.get("stadium"),
         "period": key["period"],
         "team": key["team"],
+        "home_team": match["home_team"],
+        "away_team": match["away_team"],
+        "home_score": match["home_score"],
+        "away_score": match["away_score"],
+        "opponent": opponent,
+        "colors": kit_colors(key["team"], opponent),
         "player": key.get("player_nickname") or key["player"],
         "outcome": key["outcome"],
         "clock_minute": key["minute"] + 1,

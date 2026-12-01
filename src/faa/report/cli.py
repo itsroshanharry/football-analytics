@@ -23,7 +23,7 @@ def report(
     from faa.llm.metered import CostMeter, JsonlRecorder, MeteredClient
     from faa.report.build import build_report
     from faa.report.narrative import write
-    from faa.report.render import render_html
+    from faa.report.store import save
     from faa.tools.context import ToolContext, ToolError
 
     started = time.perf_counter()
@@ -39,9 +39,7 @@ def report(
             JsonlRecorder(s.logs_dir / "reports" / "llm-calls.jsonl"),
         )
         r.narrative = asyncio.run(write(r, llm))
-    path = out or s.data_dir / "reports" / f"{match}.html"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_html(r), encoding="utf-8")
+    path = save(r, s.data_dir / "reports", match, out)
     total = time.perf_counter() - started
     typer.echo(f"Report -> {path}  ({total:.1f} s; sections built in {r.build_seconds:.1f} s)")
     if r.narrative:

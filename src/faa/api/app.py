@@ -1,9 +1,11 @@
 """FastAPI backend for the UI (PLAN.md §6.7).
 
 - `GET  /api/matches`, `/api/matches/{id}`: the 64 WC 2022 matches and one match's summary.
-- `GET  /api/report/{id}`: the post-match report as HTML (cached under data/reports).
+- `GET  /api/report/{id}`: the post-match report as HTML (cached under data/reports;
+  rebuilt for free with the stored summary when the layout changes).
 - `GET  /api/evidence/{event_id}`, `POST /api/evidence`: the StatsBomb events behind a claim.
 - `GET  /api/charts/{name}`: chart PNGs the agent made.
+- `GET  /api/teams`, `/api/flags/{code}.svg`: the 32 teams' flags and kit colours.
 - `WS   /api/chat`: ask the agent; streams progress (stages, tool calls, verifier) and
   then the verified answer with its evidence.
 
@@ -157,21 +159,23 @@ def create_app(
     @app.get("/api/report/{match_id}", response_class=HTMLResponse)
     @serialized
     def report(match_id: int, refresh: bool = False) -> HTMLResponse:
-        """The cached report if there is one (with its summary, if it was built with
-        one), else a fresh one without the LLM summary (no cost)."""
+        """The cached report if it is current; else rebuilt from the data (no LLM) with
+        the stored summary, if `faa report` wrote one (ADR-031)."""
+        from faa.report import store
         from faa.report.build import build_report
-        from faa.report.render import render_html
 
-        path = svc().reports_dir / f"{match_id}.html"
+        reports = svc().reports_dir
+        path = store.html_path(reports, match_id)
         if path.exists() and not refresh:
-            return HTMLResponse(path.read_text(encoding="utf-8"))
+            cached = path.read_text(encoding="utf-8")
+            if store.is_current(cached):
+                return HTMLResponse(cached)
         try:
-            html = render_html(build_report(svc().ctx, match_id))
+            r = build_report(svc().ctx, match_id)
         except ToolError as e:
             raise HTTPException(404, str(e)) from e
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(html, encoding="utf-8")
-        return HTMLResponse(html)
+        r.narrative = store.load_narrative(reports, match_id)
+        return HTMLResponse(store.save(r, reports, match_id).read_text(encoding="utf-8"))
 
     @app.get("/api/evidence/{event_id}")
     @serialized
@@ -198,6 +202,23 @@ def create_app(
         if not moments_cache:
             moments_cache.extend(m for spec in MOMENTS if (m := resolve(svc().ctx, spec)))
         return {"moments": moments_cache, "source": "Data: StatsBomb"}
+
+    @app.get("/api/teams")
+    def teams() -> dict[str, Any]:
+        from faa.teams import public_table
+
+        return {"teams": public_table()}
+
+    @app.get("/api/flags/{name}")
+    def flag(name: str) -> FileResponse:
+        from faa.teams import flag_path
+
+        path = flag_path(name.removesuffix(".svg")) if name.endswith(".svg") else None
+        if path is None:
+            raise HTTPException(404, f"no flag {name}")
+        return FileResponse(
+            path, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"}
+        )
 
     @app.get("/api/charts/{name}")
     def chart(name: str) -> FileResponse:
