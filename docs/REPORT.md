@@ -4,13 +4,13 @@
 
 Data: StatsBomb.
 
-One self-contained HTML file per match (charts and the StatsBomb logo inlined), written to `data/reports/<match_id>.html` (git-ignored, like all derived data).
+One self-contained HTML file per match (charts and the StatsBomb logo inlined), written to `data/reports/<match_id>.html` (git-ignored, like all derived data). The summary is also stored as `<match_id>.narrative.json`, so when the layout changes (`RENDER_VERSION` in `faa.report.render`) the API rebuilds the page from the data and the stored summary at no LLM cost (ADR-031).
 
 ## Sections
 
 | Section | Built from |
 |---|---|
-| Header | match metadata, score (shootouts excluded) |
+| Header | match metadata, both teams' flags, score (shootouts excluded) |
 | Summary | an LLM writes 4–6 sentences from the report's own numbers; the agent's verifier checks every number (support, attribution, PPDA direction). Two retries with feedback, else the report ships **without** a summary and says so. |
 | Headline | `get_match_summary`: goals, shots, on target, our xG and StatsBomb xG, possession, pass completion; the goal list with match-clock minutes and penalty/own-goal flags |
 | Chances | `make_chart` xG race and shot map |

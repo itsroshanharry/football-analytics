@@ -326,5 +326,13 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **Licence:** moments are served on demand, a few events each (`GET /api/moments`), not bundled into the static UI (ADR-003).
 - **Accessibility:** the intro is skippable and off for reduced motion; replays show a still until hovered.
 
+## ADR-031: Country flags as bundled SVGs; kit colours chosen to avoid clashes
+- **Date:** 2026-12-01 · **Phase:** 6 · **Status:** Accepted
+- **Decision:** flags appear in the match picker, the chat scoreboard, the moments reel, answer key numbers, the intro caption and the report header. They are the MIT-licensed `flag-icons` 7.5.0 SVGs for the 32 teams, bundled in `src/faa/assets/flags` (licence alongside) and served by `GET /api/flags/{code}.svg`; the report inlines them. One table, `src/faa/assets/teams.json`, maps StatsBomb team names to flag codes, approximate kit colours and flag colours, for both the UI (`GET /api/teams`) and Python.
+- **Why not emoji:** Windows does not draw flag emoji (Chrome and Edge show "AR" for 🇦🇷), and the owner's machine is Windows. A native `<select>` can't show images, so the match picker is a custom searchable listbox.
+- **Licence:** national flags are public domain; no FIFA or federation crests, logos or kit designs are used, only plain colours.
+- **Kit colours:** `faa.teams.kit_colors(attack, defend)` (pure, tested over all 992 pairings) keeps the attacking team's home colour unless it vanishes on the grass (Mexico's green), switches the defending team to its alternate on a clash (Morocco v Portugal: both red), falls back to white bibs when neither kit clears the gap (Qatar v Croatia), and picks a keeper colour apart from both. The rule is an OKLab distance: at least 25 between teams and 12 from the pitch. Dark kits get a light halo on their pass lines.
+- **Report cache:** the summary is stored as `<id>.narrative.json` next to the cached page. When the page layout changes (`RENDER_VERSION`), a cached page is rebuilt from the data and the stored summary for free, instead of a new LLM call. The six existing cached pages were migrated by extracting their summaries.
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** deferred to Phase 8. Constrained by ADR-003 §1.2.1: the demo must not redistribute raw data.
