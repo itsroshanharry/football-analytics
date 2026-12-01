@@ -89,6 +89,8 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 | A18 | **A bank must be deterministic to be versioned.** A `GROUP BY` without `ORDER BY` changed which false-premise questions were sampled between builds. Queries are now ordered and candidate lists sorted; two builds are byte-identical. | Bank v1 vs v2 diff |
 | A19 | **Latency under eval concurrency is not chat latency.** Tool calls ran on the event loop, so a 5 s tournament ranking stalled all 8 questions in flight (P95 21.5 s). Tools now run in a worker thread, one at a time. Chat latency should be measured at concurrency 1. | Eval run 1 |
 
+| A20 | **Re-checking only the failures is cheap and enough between baselines.** After the fixes, run 1's 29 failures cost $0.05 to re-run: 28 passed. A free offline replay of the new verifier over the 339 previously accepted answers found 0 new rejections, which covers the regression side. The last miss was another attribution false alarm: a name *after* a number ("21.33 after it against Portugal") now owns it only when joined by "for" or "by". | Run 2; replays |
+
 ## 4. Process and environment
 
 | # | Finding | What we do now |

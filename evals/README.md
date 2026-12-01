@@ -12,6 +12,7 @@ The code lives in `src/faa/evals` (typed, tested, importable); this folder holds
 uv run faa eval build [--name wc2022-v2]        # regenerate a bank (no LLM calls)
 uv run faa eval run --dry-run [--subset 50]    # show the cost projection only
 uv run faa eval run --subset 50                # run the agent (FAA_LLM_EVAL_MODEL), then score
+uv run faa eval run --only-failed <results.jsonl>   # re-run only a past run's misses
 uv run faa eval run --budget-usd 0.8 --approved   # full bank; --approved needed above $1
 uv run faa eval score <results.jsonl> [--show-wrong]   # re-score a past run (no LLM calls)
 uv run faa eval judge <results.jsonl> [--quality]   # LLM judge on disputed misses (cached)
@@ -60,5 +61,8 @@ Code is the scorer. The judge (`FAA_LLM_JUDGE_MODEL`, default `prime:google/gemi
 | Run | Bank | Model | Accuracy | Numeric | Invented numbers | Refusal | Premise | Clarify | Chart | Tool calls | P95 (non-chart) | Cost |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 (2026-11-29) | v1 | gpt-6-luna | 91.6% | 90.0% | 0% | 100% | 89.3% | 94.1% | 100% | 91.3% | 21.5 s | $0.587 ($0.0016/q) |
+| 2 (2026-12-01), run 1's 29 failures only (`--only-failed`) | v2 | gpt-6-luna | 28/29 | 25/26 | 0% | n/a | 2/2 | 1/1 | n/a | 100% | 13.3 s | $0.051 |
+
+Run 2 re-checked run 1's failures after the fixes: 28 of 29 now pass. The remaining one was a verifier false alarm ("fell from 50.0 to 21.33 after it against Portugal" attributed 21.33 to Portugal), fixed since. Neither run is the baseline, which is recorded in the final phase (ADR-026).
 
 Run 1 is not the baseline: most misses were verifier false alarms, a missing tool field and bank ambiguities, all fixed for v2 (FINDINGS A16–A19). The judge overturned none (1 disputed answer, $0.0006).
