@@ -126,7 +126,12 @@ def lookup_scorers(ctx: ToolContext, rng: random.Random, matches: list[Match]) -
                 f"Who scored for {team} against {opp}?",
                 status="answered",
                 entities_all=sorted(scorers),
-                calls=[Call(tools=["query_events"], args={"match_id": m["match_id"]})],
+                calls=[
+                    Call(
+                        tools=["get_match_summary", "query_events"],
+                        args={"match_id": m["match_id"]},
+                    )
+                ],
             )
         )
     return out
