@@ -307,15 +307,54 @@ def judge_command(
 
 
 @app.command("baseline")
-def baseline(results: Path = typer.Argument(..., help="Scored results JSONL")) -> None:
-    """Record a run's summary as evals/results/baseline.json (committed)."""
-    from faa.evals.bank import RESULTS_DIR
+def baseline(results: Path = typer.Argument(..., help="Results JSONL of a full run")) -> None:
+    """Record a full run as evals/results/baseline.json (committed): its summary and each
+    question's pass/fail, for `faa eval gate` (ADR-034)."""
+    from faa.evals.bank import RESULTS_DIR, load_bank
+    from faa.evals.gate import FULL_RUN_MIN, baseline_record
+    from faa.evals.run import load_answers, score_run
+    from faa.evals.score import summarize
 
-    summary_path = results.with_suffix(".summary.json")
-    if not summary_path.exists():
-        raise typer.BadParameter("score the run first: faa eval score <results>")
-    target = RESULTS_DIR / "baseline.json"
-    data = json.loads(summary_path.read_text(encoding="utf-8"))
+    header, _ = load_answers(results)
+    header, scored = score_run(load_bank(header["bank"]), results)
+    if sum(s.scored for s in scored) < FULL_RUN_MIN:
+        raise typer.BadParameter(f"a baseline needs a full run (>= {FULL_RUN_MIN} answers)")
+    data = baseline_record(header, scored, summarize(scored))
     data["results_file"] = results.name
+    target = RESULTS_DIR / "baseline.json"
     target.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    typer.echo(f"Baseline -> {target}")
+    typer.echo(f"Baseline -> {target} ({len(data['per_question'])} questions)")
+
+
+@app.command("gate")
+def gate(
+    results: Path = typer.Argument(..., help="Results JSONL of the candidate run"),
+    baseline_path: Path | None = typer.Option(
+        None, "--baseline", help="Baseline JSON (default evals/results/baseline.json)"
+    ),
+) -> None:
+    """Pass or fail a candidate run: flips against the baseline and the acceptance
+    targets (ADR-034). Exits 1 on failure, for CI. No LLM calls."""
+    from faa.evals.bank import RESULTS_DIR, load_bank
+    from faa.evals.gate import check
+    from faa.evals.run import load_answers, score_run
+    from faa.evals.score import summarize
+
+    path = baseline_path or RESULTS_DIR / "baseline.json"
+    if not path.exists():
+        raise typer.BadParameter(f"no baseline at {path}: run `faa eval baseline` first")
+    base = json.loads(path.read_text(encoding="utf-8"))
+    header, _ = load_answers(results)
+    header, scored = score_run(load_bank(header["bank"]), results)
+    report = check(scored, summarize(scored), base)
+    kind = "full bank" if report.full else f"subset ({report.compared} compared)"
+    typer.echo(f"Eval gate, {kind}, baseline {base.get('git')} ({base.get('model')})")
+    for line in report.passes:
+        typer.echo(f"  PASS  {line}")
+    for line in report.failures:
+        typer.echo(f"  FAIL  {line}")
+    if report.flips:
+        typer.echo("Flipped to wrong: " + ", ".join(report.flips))
+    typer.echo("GATE PASSED" if report.ok else "GATE FAILED")
+    if not report.ok:
+        raise typer.Exit(1)
