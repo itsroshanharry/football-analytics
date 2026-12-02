@@ -362,7 +362,7 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 
 ## ADR-035: Cost and model-call counts stay on the server
 - **Date:** 2026-12-02 · **Phase:** 8 · **Status:** Accepted
-- **Decision:** answers sent to the browser no longer include `cost_usd`, `llm_calls` or `verifier_attempts`, and the UI shows only the response time (owner's call). The server still measures all three for the spend limits (ADR-032), the cache and the logs; evals and `faa ask` keep them.
+- **Decision:** answers sent to the browser carry only an allow-list of the fields the UI shows (question, status, answer, key numbers, category, evidence, charts, verified, response time, cache flags). Cost, model calls, token counts, verifier attempts and the agent's debugging fields are not sent, and the UI shows only the response time (owner's call). An allow-list makes any new internal field private by default. The server still measures all three for the spend limits (ADR-032), the cache and the logs; evals and `faa ask` keep them.
 - **Why:** they don't help a visitor, and "this answer cost $0.0019 in 5 calls" tells someone exactly how to run the bill up. Removing them from the payload too, not just the screen, because the raw response is visible in the browser's developer tools.
 
 ## Open questions carried forward

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from faa.agent.tool_backend import InProcessTools
 from faa.api.answer_cache import AnswerCache, fingerprint, normalize
-from faa.api.app import Services, create_app
+from faa.api.app import PUBLIC_ANSWER_FIELDS, Services, create_app
 from faa.api.examples import EXAMPLES, warm_questions
 from faa.api.limits import Limits, UsageLedger
 from faa.llm.fake import ScriptedLLMClient
@@ -83,7 +83,7 @@ def test_chat_serves_a_cached_answer_without_llm_or_limits(
         assert ws.receive_json() == {"type": "stage", "stage": "planning"}  # replayed
         a = ws.receive_json()["answer"]
         assert a["cached"] and a["answer"] == VERIFIED["answer"]
-        assert not {"cost_usd", "llm_calls", "verifier_attempts"} & a.keys()  # stay private
+        assert a.keys() <= set(PUBLIC_ANSWER_FIELDS)  # cost, calls, tokens stay private
         assert a["question"] == "how many shots did northland have"
         ws.send_json({"question": "Something else?"})  # not cached: the limit applies
         assert ws.receive_json()["type"] == "limit"

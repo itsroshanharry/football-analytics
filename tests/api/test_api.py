@@ -9,7 +9,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from faa.agent.tool_backend import InProcessTools
-from faa.api.app import Services, create_app
+from faa.api.app import PUBLIC_ANSWER_FIELDS, Services, create_app
 from faa.llm.fake import ScriptedLLMClient
 from faa.llm.types import LLMResponse, ToolCall
 from faa.tools.context import ToolContext
@@ -125,7 +125,8 @@ def test_chat_streams_progress_then_a_verified_answer(ctx: ToolContext, tmp_path
     assert answer["question"] == "How many shots did Northland have?"  # context not echoed
     assert answer["evidence"][0]["tool"] == "compute_metric"
     # What an answer cost stays on the server (ADR-035).
-    assert not {"cost_usd", "llm_calls", "verifier_attempts"} & answer.keys()
+    assert answer.keys() <= set(PUBLIC_ANSWER_FIELDS)
+    assert not {"cost_usd", "llm_calls", "input_tokens", "output_tokens"} & answer.keys()
 
 
 def test_concurrent_requests_share_the_connection_safely(ctx: ToolContext, tmp_path: Path) -> None:

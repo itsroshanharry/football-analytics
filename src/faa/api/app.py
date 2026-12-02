@@ -43,15 +43,19 @@ from faa.tools.context import MAX_GET_EVENTS, ToolContext, ToolError
 from faa.tools.registry import call_tool
 
 MAX_QUESTION_CHARS = 1000
-# Internal accounting the public never sees: what an answer cost and how many model
-# calls it took would only tell a visitor how to run the bill up (ADR-035). The server
-# still measures them for the limits, the cache and the logs.
-PRIVATE_ANSWER_FIELDS = ("cost_usd", "llm_calls", "verifier_attempts")
+# What the browser gets: only the fields the UI shows (an allow-list, so a new internal
+# field is private by default). Cost, model calls, tokens and the agent's debugging
+# fields stay on the server: they would only tell a visitor how to run the bill up
+# (ADR-035). The server still measures them for the limits, the cache and the logs.
+PUBLIC_ANSWER_FIELDS = (
+    "question", "status", "answer", "key_numbers", "category", "evidence", "charts",
+    "verified", "latency_s", "cached", "cached_at",
+)  # fmt: skip
 
 
 def public_answer(answer: dict[str, Any]) -> dict[str, Any]:
-    """The answer as sent to the browser, without the internal accounting fields."""
-    return {k: v for k, v in answer.items() if k not in PRIVATE_ANSWER_FIELDS}
+    """The answer as sent to the browser: the allow-listed fields only."""
+    return {k: v for k, v in answer.items() if k in PUBLIC_ANSWER_FIELDS}
 
 
 # Gap between a cached answer's replayed progress events: about 3-4 s for a typical
