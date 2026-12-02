@@ -13,6 +13,7 @@ EXAMPLES = [
     "Which team pressed most intensely across the whole World Cup, by PPDA?",
     "Show me France's pass network in the final.",
     "Why did Mbappé score four goals in the final?",
+    "Which team made the most box entries per possession across the World Cup?",
 ]
 
 
