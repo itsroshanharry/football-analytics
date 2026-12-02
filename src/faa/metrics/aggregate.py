@@ -16,13 +16,20 @@ from faa.metrics.core import EventFilter, MetricResult, apply_filter
 
 # How each metric combines across matches.
 SUMMED = frozenset(
-    {"shots", "shots_on_target", "goals", "xg", "passes", "pressures", "high_turnovers", "xt_added"}
+    {
+        "shots", "shots_on_target", "goals", "xg", "passes", "pressures", "high_turnovers",
+        "xt_added", "box_entries",
+    }
+)  # fmt: skip
+# Ratio of summed counts.
+POOLED = frozenset(
+    {"ppda", "pass_completion", "counterpress_regains", "box_entries_per_possession"}
 )
-POOLED = frozenset({"ppda", "pass_completion", "counterpress_regains"})  # ratio of summed counts
 AVERAGED = frozenset({"possession_share"})  # mean of per-match values
 TOURNAMENT_METRICS = SUMMED | POOLED | AVERAGED
-# pass_completion is pooled from the `passes` results (attempted + completed).
-COMPUTED_FROM = {"pass_completion": "passes"}
+# Pooled from another metric's results: pass completion from `passes` (attempted and
+# completed), box entries per possession from `box_entries` (entries and possessions).
+COMPUTED_FROM = {"pass_completion": "passes", "box_entries_per_possession": "box_entries"}
 # Metrics where a lower value means more of the thing (rank 1 = lowest).
 LOWER_IS_MORE = frozenset({"ppda"})
 
@@ -102,6 +109,10 @@ def _pooled_value(metric: str, results: Sequence[MetricResult], key: str) -> flo
         losses = sum(r.details["losses"].get(key, 0) for r in results)
         regains = sum(r.details["regains"].get(key, 0) for r in results)
         return round(100 * regains / losses, 1) if losses else None
+    if metric == "box_entries_per_possession":  # results are `box_entries` results
+        entries = sum(r.values.get(key) or 0 for r in results)
+        spells = sum(r.details["possessions"].get(key, 0) for r in results)
+        return round(entries / spells, 2) if spells else None
     raise ValueError(f"{metric} is not pooled")
 
 
@@ -109,8 +120,8 @@ def tournament_table(metric: str, results: Sequence[MetricResult]) -> list[dict[
     """One row per key (team or player) across many per-match results, ranked.
 
     - summed metrics: `value` is the total; `per_match` is total / matches.
-    - pooled ratios (PPDA, pass completion, counter-press regains): `value` is the ratio
-      of the summed counts, not a mean of match ratios.
+    - pooled ratios (PPDA, pass completion, counter-press regains, box entries per
+      possession): `value` is the ratio of the summed counts, not a mean of match ratios.
     - possession share: `value` is the mean of the per-match shares.
 
     Rank 1 is the highest value, except where lower means more (PPDA).
