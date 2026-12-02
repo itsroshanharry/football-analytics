@@ -107,6 +107,11 @@ METRICS: dict[str, MetricDef] = {
         "Box entries divided by the team's possessions (higher = gets into the box more "
         "often per spell on the ball); details: the entry and possession counts.",
     ),
+    "offsides": MetricDef(
+        attacking.offsides,
+        "Times each team was caught offside (offside passes plus offside events); details: "
+        "caught_opponent_offside, how often each team caught its opponent offside.",
+    ),
     "set_pieces": MetricDef(
         set_pieces.set_pieces,
         "Corner (kind='corner') or attacking free-kick routines and the shots, xG and goals they "
@@ -131,6 +136,7 @@ MetricName = Literal[
     "xt_added",
     "box_entries",
     "box_entries_per_possession",
+    "offsides",
     "set_pieces",
 ]
 
@@ -216,6 +222,7 @@ TournamentMetricName = Literal[
     "xt_added",
     "box_entries",
     "box_entries_per_possession",
+    "offsides",
 ]
 
 
