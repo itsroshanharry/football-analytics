@@ -360,5 +360,10 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
 - **When it runs: locally, before shipping answer-affecting changes** (`src/faa/{agent,tools,metrics,models,llm,evals}`, the bank), not on every pull request. The first CI run showed why: GitHub's runners rebuild the data and retrain xG, and the retrained model's slightly different xG flipped 6 of the 60 answers against the bank (FINDINGS P14). Making CI byte-identical to production (pulling the model and database from our server) was judged not worth it for this project (owner's call, 2026-12-01). The workflow is kept as a manual run.
 - **Data in CI (ADR-003), for manual runs:** built from StatsBomb's public repo by `evals/ci/build_data.sh` and kept in the repository's private Actions cache; never committed or published. Fork pull requests get neither the cache nor the key.
 
+## ADR-035: Cost and model-call counts stay on the server
+- **Date:** 2026-12-02 · **Phase:** 8 · **Status:** Accepted
+- **Decision:** answers sent to the browser no longer include `cost_usd`, `llm_calls` or `verifier_attempts`, and the UI shows only the response time (owner's call). The server still measures all three for the spend limits (ADR-032), the cache and the logs; evals and `faa ask` keep them.
+- **Why:** they don't help a visitor, and "this answer cost $0.0019 in 5 calls" tells someone exactly how to run the bill up. Removing them from the payload too, not just the screen, because the raw response is visible in the browser's developer tools.
+
 ## Open questions carried forward
 - **PLAN.md §10 Q5 (deployment target):** resolved by ADR-032 (Oracle Always Free + Cloudflare).

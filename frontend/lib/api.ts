@@ -30,9 +30,7 @@ export type Answer = {
   evidence: Evidence[];
   charts: string[];
   verified: boolean;
-  verifier_attempts: number;
-  llm_calls: number;
-  cost_usd: number | null;
+  // Cost, model calls and verifier attempts stay on the server (ADR-035).
   latency_s: number;
   cached?: boolean; // served from the answer cache: no LLM call (ADR-033)
   cached_at?: number; // when it was first answered and verified (Unix seconds)

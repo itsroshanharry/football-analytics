@@ -124,6 +124,8 @@ def test_chat_streams_progress_then_a_verified_answer(ctx: ToolContext, tmp_path
     assert answer["verified"] and answer["answer"] == "Northland had 1 shot."
     assert answer["question"] == "How many shots did Northland have?"  # context not echoed
     assert answer["evidence"][0]["tool"] == "compute_metric"
+    # What an answer cost stays on the server (ADR-035).
+    assert not {"cost_usd", "llm_calls", "verifier_attempts"} & answer.keys()
 
 
 def test_concurrent_requests_share_the_connection_safely(ctx: ToolContext, tmp_path: Path) -> None:

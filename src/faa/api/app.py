@@ -43,6 +43,17 @@ from faa.tools.context import MAX_GET_EVENTS, ToolContext, ToolError
 from faa.tools.registry import call_tool
 
 MAX_QUESTION_CHARS = 1000
+# Internal accounting the public never sees: what an answer cost and how many model
+# calls it took would only tell a visitor how to run the bill up (ADR-035). The server
+# still measures them for the limits, the cache and the logs.
+PRIVATE_ANSWER_FIELDS = ("cost_usd", "llm_calls", "verifier_attempts")
+
+
+def public_answer(answer: dict[str, Any]) -> dict[str, Any]:
+    """The answer as sent to the browser, without the internal accounting fields."""
+    return {k: v for k, v in answer.items() if k not in PRIVATE_ANSWER_FIELDS}
+
+
 # Gap between a cached answer's replayed progress events: about 3-4 s for a typical
 # answer, so the move reads like a real run (live answers are paced by the agent).
 REPLAY_STEP_S = 0.4
@@ -309,7 +320,7 @@ def create_app(
                 finally:
                     s.usage.finish(reservation, cost)
                 s.cache.put(question, answer, events, mid)
-                await ws.send_json({"type": "answer", "answer": answer})
+                await ws.send_json({"type": "answer", "answer": public_answer(answer)})
         except WebSocketDisconnect:
             return
 
@@ -327,9 +338,9 @@ def create_app(
             await ws.send_json(event)
             await asyncio.sleep(REPLAY_STEP_S)
         answer = {**hit["answer"], "question": question, "cached": True,
-                  "cached_at": hit["created"], "cost_usd": 0.0, "llm_calls": 0,
+                  "cached_at": hit["created"],
                   "latency_s": round(time.perf_counter() - started, 2)}  # fmt: skip
-        await ws.send_json({"type": "answer", "answer": answer})
+        await ws.send_json({"type": "answer", "answer": public_answer(answer)})
 
     async def _ask(
         ws: WebSocket, question: str, msg: dict[str, Any], events: list[dict[str, Any]]

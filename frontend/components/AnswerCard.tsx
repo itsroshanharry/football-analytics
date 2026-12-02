@@ -66,7 +66,7 @@ export function AnswerCard({ answer, events }: { answer: Answer; events: AgentEv
         <span className="meta">
           {answer.cached
             ? "Answered instantly: asked before and already verified · doesn't count toward your limit"
-            : `${answer.latency_s.toFixed(1)} s · ${answer.llm_calls} LLM calls${answer.cost_usd != null ? ` · $${answer.cost_usd.toFixed(4)}` : ""}`}
+            : `Answered in ${answer.latency_s.toFixed(1)} s`}
         </span>
       </div>
       <p>{answer.answer}</p>

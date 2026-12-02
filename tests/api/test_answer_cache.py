@@ -82,7 +82,8 @@ def test_chat_serves_a_cached_answer_without_llm_or_limits(
         ws.send_json({"question": "how many shots did northland have"})
         assert ws.receive_json() == {"type": "stage", "stage": "planning"}  # replayed
         a = ws.receive_json()["answer"]
-        assert a["cached"] and a["cost_usd"] == 0.0 and a["llm_calls"] == 0
+        assert a["cached"] and a["answer"] == VERIFIED["answer"]
+        assert not {"cost_usd", "llm_calls", "verifier_attempts"} & a.keys()  # stay private
         assert a["question"] == "how many shots did northland have"
         ws.send_json({"question": "Something else?"})  # not cached: the limit applies
         assert ws.receive_json()["type"] == "limit"
