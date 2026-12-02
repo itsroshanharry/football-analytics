@@ -17,7 +17,7 @@ from typing import Any, Literal
 import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from faa.metrics import basic, passing, pressing, set_pieces, xt
+from faa.metrics import attacking, basic, passing, pressing, set_pieces, xt
 from faa.metrics.aggregate import (
     COMPUTED_FROM,
     SUMMED,
@@ -97,6 +97,16 @@ METRICS: dict[str, MetricDef] = {
         ("by", "move_type", "progressive_only", "top_n"),
         needs_grid=True,
     ),
+    "box_entries": MetricDef(
+        attacking.box_entries,
+        "Completed passes and carries from outside the opponent's box to inside it, per "
+        "team; details: passes vs carries, possessions and entries per possession.",
+    ),
+    "box_entries_per_possession": MetricDef(
+        attacking.box_entries_per_possession,
+        "Box entries divided by the team's possessions (higher = gets into the box more "
+        "often per spell on the ball); details: the entry and possession counts.",
+    ),
     "set_pieces": MetricDef(
         set_pieces.set_pieces,
         "Corner (kind='corner') or attacking free-kick routines and the shots, xG and goals they "
@@ -119,6 +129,8 @@ MetricName = Literal[
     "high_turnovers",
     "pass_network",
     "xt_added",
+    "box_entries",
+    "box_entries_per_possession",
     "set_pieces",
 ]
 
@@ -202,6 +214,8 @@ TournamentMetricName = Literal[
     "counterpress_regains",
     "high_turnovers",
     "xt_added",
+    "box_entries",
+    "box_entries_per_possession",
 ]
 
 
@@ -558,11 +572,15 @@ def compare_metric(ctx: ToolContext, p: CompareMetricIn) -> ToolOutput:
     )
 
 
+# Units for metrics pooled from another metric's results (whose unit is the base's).
+UNITS = {"pass_completion": "%", "box_entries_per_possession": "box entries per possession"}
+
 AGGREGATION = {
     "ppda": "pooled: total opponent passes / total defensive actions",
     "pass_completion": "pooled: total completed / total attempted passes",
     "counterpress_regains": "pooled: total regains / total open-play losses",
     "possession_share": "mean of per-match possession shares",
+    "box_entries_per_possession": "pooled: total box entries / total possessions",
 }
 
 
@@ -606,7 +624,7 @@ def tournament_metric(ctx: ToolContext, p: TournamentMetricIn) -> ToolOutput:
         row["key"] = names.get(player, player) if player else names.get(row["key"], row["key"])
     result: dict[str, Any] = {
         "metric": p.name,
-        "unit": "%" if p.name == "pass_completion" else results[0].unit,
+        "unit": UNITS.get(p.name, results[0].unit),
         "matches_counted": len(match_ids),
         "aggregation": AGGREGATION.get(p.name, "sum over matches; per_match = total / matches"),
         "ranking": rows[: p.limit],
