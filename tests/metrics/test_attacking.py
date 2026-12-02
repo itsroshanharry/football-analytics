@@ -97,3 +97,28 @@ def test_tournament_per_possession_is_pooled() -> None:
     assert rows[N]["rank"] == 1
     totals = {r["key"]: r["value"] for r in tournament_table("box_entries", [m1, m2])}
     assert totals == {N: 4, S: 1}
+
+
+def test_offsides_count_offside_passes_and_offside_events() -> None:
+    """Northland: 2 offside passes and 1 offside event = 3 (a normal and an incomplete
+    pass don't count). Southland: 1 offside event. A shootout row never counts."""
+    offside = {"outcome": {"name": "Pass Offside"}}
+    df = frame([
+        _pass(1, [70.0, 40.0], [100.0, 40.0], 1, minute=10, extra=offside),
+        _pass(2, [60.0, 30.0], [95.0, 30.0], 1, minute=20, extra=offside),
+        event(3, "Offside", location=[101.0, 35.0], possession=2, minute=55, period=2),
+        _pass(4, [50.0, 40.0], [60.0, 40.0], 2, minute=56, period=2),
+        _pass(5, [60.0, 40.0], [90.0, 40.0], 2, minute=57, period=2, extra=INCOMPLETE),
+        event(6, "Offside", location=[100.0, 40.0], possession=3, minute=30, team=AWAY),
+        event(7, "Offside", location=[100.0, 40.0], possession=9, minute=120, period=5),
+    ])  # fmt: skip
+    r = attacking.offsides(df, EventFilter())
+    assert r.values == {N: 3, S: 1}
+    assert sorted(r.event_ids) == ["ev-0001", "ev-0002", "ev-0003", "ev-0006"]
+    assert r.details["by_type"] == {N: {"offside_passes": 2, "offside_events": 1},
+                                    S: {"offside_passes": 0, "offside_events": 1}}  # fmt: skip
+    # The other side of the same number: how often each team caught its opponent offside.
+    assert r.details["caught_opponent_offside"] == {N: 1, S: 3}
+    assert attacking.offsides(df, EventFilter(team=N, period=1)).values == {N: 2}
+    totals = {r["key"]: r["value"] for r in tournament_table("offsides", [r, r])}
+    assert totals == {N: 6, S: 2}

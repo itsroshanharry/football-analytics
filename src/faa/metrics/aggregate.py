@@ -18,7 +18,7 @@ from faa.metrics.core import EventFilter, MetricResult, apply_filter
 SUMMED = frozenset(
     {
         "shots", "shots_on_target", "goals", "xg", "passes", "pressures", "high_turnovers",
-        "xt_added", "box_entries",
+        "xt_added", "box_entries", "offsides",
     }
 )  # fmt: skip
 # Ratio of summed counts.

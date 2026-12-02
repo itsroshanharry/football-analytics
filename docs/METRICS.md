@@ -146,11 +146,20 @@ Every metric in `src/faa/metrics` and every trained model gets an entry here (CL
 - **Validation:** hand-computed fixture in `tests/metrics/test_attacking.py` (3 entries / 4 possessions = 0.75; 1 / 2 = 0.5; pooled 4 / 5 = 0.8 where a mean of rates would give 0.875).
 - **Real data:** the final, Argentina 19 entries (8 passes, 11 carries) in 114 possessions = 0.17, France 12 in 133 = 0.09. Across WC 2022 Germany got into the box most often per possession (0.30 over 3 matches), then Brazil (0.25) and England (0.22).
 
+## offsides
+- **Function:** `faa.metrics.attacking.offsides`.
+- **Definition:** times a team was caught offside. StatsBomb records offside two ways, and both count: a pass with outcome `Pass Offside` (the passer's team) and a standalone `Offside` event (the offside player's team). `details.by_type` splits them.
+- **The defending side:** `details.caught_opponent_offside` is the opponent's count, i.e. how often a team caught its opponent offside (a high line or an offside trap).
+- **Not in the data:** goals disallowed for offside. StatsBomb doesn't record a ruled-out goal as a goal, and has no VAR flag; no team's goals in the data exceed its official score.
+- **Across matches:** summed.
+- **Validation:** fixture in `tests/metrics/test_attacking.py` (2 offside passes + 1 offside event = 3; normal and incomplete passes and shootout rows don't count).
+- **Real data:** 250 offsides in WC 2022 (224 offside passes, 26 offside events).
+
 ## Combining results (`faa.metrics.aggregate`)
 - **Functions:** `differences(a, b)`, `tournament_table(metric, results)`, `leader(metric, values)`. Pure, over `MetricResult`s; the tools `compare_metric` and `tournament_metric` call them.
 - **`differences`:** for each key with a number on both sides, `b_minus_a` (rounded to 4 dp) and `pct_change` = 100 · (b − a) / a (1 dp; `None` when a = 0). If the sides share no key but each has exactly one (Argentina vs France), those two are compared.
 - **`tournament_table`:** one row per team (or player) over many per-match results.
-  - **Summed** (shots, shots on target, goals, xG, passes, pressures, high turnovers, xT, box entries): `value` = total, `per_match` = total / matches the key appears in.
+  - **Summed** (shots, shots on target, goals, xG, passes, pressures, high turnovers, xT, box entries, offsides): `value` = total, `per_match` = total / matches the key appears in.
   - **Pooled ratios:** PPDA = Σ opponent passes / Σ defensive actions; pass completion = Σ completed / Σ attempted (from `passes` results); counter-press regains = Σ regains / Σ losses; box entries per possession = Σ entries / Σ possessions (from `box_entries` results). A mean of match ratios would weight a 10-pass match like a 500-pass one.
   - **Averaged:** possession share = mean of match shares (each match counts once).
   - **Ranking:** rank 1 = highest, except PPDA (lowest = most intense press). Ties keep alphabetical order and consecutive ranks.
