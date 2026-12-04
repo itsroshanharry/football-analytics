@@ -29,6 +29,7 @@ from faa.metrics.aggregate import (
     window_minutes,
 )
 from faa.metrics.core import EventFilter, MetricResult
+from faa.metrics.players import BY_PLAYER, by_player
 from faa.tools.context import MAX_GET_EVENTS, ToolContext, ToolError, ToolOutput, cap_lists
 from faa.tools.query import QuerySpec, compile_query
 
@@ -183,7 +184,11 @@ class WindowIn(_In):
 
 class _XTOptions(_In):
     source: Literal["model", "statsbomb"] | None = Field(None, description="xg / xg_timeline only")
-    by: Literal["team", "player"] | None = Field(None, description="xt_added only")
+    by: Literal["team", "player"] | None = Field(
+        None,
+        description="'player' ranks players instead of teams: xt_added, and (in compute_metric "
+        "and tournament_metric) " + ", ".join(sorted(BY_PLAYER)),
+    )
     move_type: Literal["pass", "carry"] | None = Field(None, description="xt_added only")
     progressive_only: bool | None = Field(None, description="xt_added only")
 
@@ -486,6 +491,23 @@ def _metric_kwargs(ctx: ToolContext, name: str, p: BaseModel) -> dict[str, Any]:
     return kwargs
 
 
+def _per_player(name: str, p: BaseModel) -> bool:
+    """Whether by='player' asks to credit a counted metric to players. xt_added is not
+    included: its own `by` option does that inside the metric."""
+    if getattr(p, "by", None) != "player" or name == "xt_added":
+        return False
+    if name not in BY_PLAYER:
+        raise ToolError(f"by='player' works for xt_added and {sorted(BY_PLAYER)}, not {name!r}.")
+    return True
+
+
+def _player_kwargs(ctx: ToolContext, name: str, p: BaseModel) -> tuple[dict[str, Any], bool]:
+    """The metric's options, and whether the result is to be credited to players."""
+    per_player = _per_player(name, p)
+    options = p.model_copy(update={"by": None}) if per_player else p
+    return _metric_kwargs(ctx, name, options), per_player
+
+
 def _run_metric(
     ctx: ToolContext, name: str, f: EventFilter, kwargs: dict[str, Any]
 ) -> MetricResult:
@@ -505,10 +527,12 @@ def _values(ctx: ToolContext, name: str, r: MetricResult, by: str | None) -> dic
 
 
 def compute_metric(ctx: ToolContext, p: ComputeMetricIn) -> ToolOutput:
-    kwargs = _metric_kwargs(ctx, p.name, p)
+    kwargs, per_player = _player_kwargs(ctx, p.name, p)
     r = _run_metric(ctx, p.name, _filter(ctx, p), kwargs)
+    if per_player:
+        r = by_player(r, ctx.events(p.match_id))
     details, truncated = cap_lists(_jsonable(r.details))
-    values = _values(ctx, p.name, r, p.by)
+    values = _values(ctx, p.name, r, "player" if per_player else p.by)
     result: dict[str, Any] = {
         "metric": p.name,
         "values": values,
@@ -591,9 +615,20 @@ AGGREGATION = {
 }
 
 
+def _appearances(ctx: ToolContext, match_ids: list[int]) -> dict[str, int]:
+    """Matches each player played among `match_ids` (from the lineups)."""
+    marks = ", ".join("?" * len(match_ids))
+    sql = (
+        "SELECT player, count(DISTINCT match_id) FROM lineups "
+        f"WHERE played AND match_id IN ({marks}) GROUP BY player"
+    )
+    return {str(p): int(n) for p, n in ctx.db.con.execute(sql, match_ids).fetchall()}
+
+
 def tournament_metric(ctx: ToolContext, p: TournamentMetricIn) -> ToolOutput:
-    """A metric over many matches (all of WC 2022, a stage, or one team's), ranked."""
-    kwargs = _metric_kwargs(ctx, p.name, p)
+    """A metric over many matches (all of WC 2022, a stage, or one team's), ranked by team,
+    or by player with by='player'."""
+    kwargs, per_player = _player_kwargs(ctx, p.name, p)
     base = COMPUTED_FROM.get(p.name, p.name)
     df = ctx.db.matches()
     if p.stage:
@@ -613,6 +648,7 @@ def tournament_metric(ctx: ToolContext, p: TournamentMetricIn) -> ToolOutput:
     results: list[MetricResult] = []
     ids: list[str] = []
     match_ids: list[int] = []
+    team_of: dict[str, str] = {}
     for mid in df["match_id"].to_list():
         if player and mid not in played:
             continue
@@ -620,18 +656,26 @@ def tournament_metric(ctx: ToolContext, p: TournamentMetricIn) -> ToolOutput:
             mid, played.get(mid, team), player, p.period, p.minute_from, p.minute_to, p.zone
         )
         r = _run_metric(ctx, base, f, kwargs)
+        if per_player:
+            r = by_player(r, ctx.events(mid))
+            team_of |= {x["player"]: x["team"] for x in r.details["players"]}
         results.append(r)
         ids += r.event_ids
         match_ids.append(mid)
     if not results:
         raise ToolError("No match fits these filters. Check the team, player or stage.")
-    rows = tournament_table(p.name, results)
+    ranked_by = "player" if per_player or p.by == "player" or player else "team"
+    apps = _appearances(ctx, match_ids) if per_player or p.by == "player" else None
+    rows = tournament_table(p.name, results, apps)
     names = ctx.display_names()
     for row in rows:  # one player's rows are keyed by the player, not their team
+        if per_player and row["key"] in team_of:
+            row["team"] = team_of[row["key"]]
         row["key"] = names.get(player, player) if player else names.get(row["key"], row["key"])
     result: dict[str, Any] = {
         "metric": p.name,
         "unit": UNITS.get(p.name, results[0].unit),
+        "ranked_by": ranked_by,
         "matches_counted": len(match_ids),
         "aggregation": AGGREGATION.get(p.name, "sum over matches; per_match = total / matches"),
         "ranking": rows[: p.limit],
@@ -803,8 +847,8 @@ TOOLS: dict[str, Tool] = {
         Tool(
             "compute_metric",
             "Compute one metric for a match, optionally for a team, player, period, minute window"
-            " (elapsed minutes, end exclusive) or zone. Returns values per team (or player), "
-            "details and the event IDs used.",
+            " (elapsed minutes, end exclusive) or zone. Returns values per team, or per player "
+            "with by='player', details and the event IDs used.",
             ComputeMetricIn,
             compute_metric,
         ),
@@ -819,8 +863,9 @@ TOOLS: dict[str, Tool] = {
         Tool(
             "tournament_metric",
             "A metric across many WC 2022 matches (all, one stage, one team's or one player's),"
-            " ranked by team (or by player for xt_added with by='player'). Totals and per-match"
-            " averages; ratios such as PPDA are pooled from counts.",
+            " ranked by team, or by player with by='player' (shots, goals, xG, passes, "
+            "pressures, high turnovers, box entries, xT), each player's per-match average over"
+            " the matches they played. Ratios such as PPDA are pooled from counts.",
             TournamentMetricIn,
             tournament_metric,
         ),

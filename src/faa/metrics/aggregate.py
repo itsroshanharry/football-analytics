@@ -116,10 +116,16 @@ def _pooled_value(metric: str, results: Sequence[MetricResult], key: str) -> flo
     raise ValueError(f"{metric} is not pooled")
 
 
-def tournament_table(metric: str, results: Sequence[MetricResult]) -> list[dict[str, Any]]:
+def tournament_table(
+    metric: str,
+    results: Sequence[MetricResult],
+    appearances: Mapping[str, int] | None = None,
+) -> list[dict[str, Any]]:
     """One row per key (team or player) across many per-match results, ranked.
 
-    - summed metrics: `value` is the total; `per_match` is total / matches.
+    - summed metrics: `value` is the total; `per_match` is total / matches. `matches` is
+      the number of results that have the key, or `appearances[key]` when given (a
+      player's matches played, which include matches where they had none of the events).
     - pooled ratios (PPDA, pass completion, counter-press regains, box entries per
       possession): `value` is the ratio of the summed counts, not a mean of match ratios.
     - possession share: `value` is the mean of the per-match shares.
@@ -134,11 +140,12 @@ def tournament_table(metric: str, results: Sequence[MetricResult]) -> list[dict[
             matches.setdefault(k, []).append(r)
     rows = []
     for key, rs in matches.items():
-        row: dict[str, Any] = {"key": key, "matches": len(rs)}
+        n = max(len(rs), (appearances or {}).get(key, 0))
+        row: dict[str, Any] = {"key": key, "matches": n}
         if metric in SUMMED:
             total = sum(r.values[key] or 0 for r in rs)
             row["value"] = round(total, 4)
-            row["per_match"] = round(total / len(rs), 4)
+            row["per_match"] = round(total / n, 4)
         elif metric in POOLED:
             row["value"] = _pooled_value(metric, rs, key)
         else:

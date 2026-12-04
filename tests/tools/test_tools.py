@@ -220,3 +220,17 @@ def test_tournament_metric_filters(ctx: ToolContext) -> None:
     assert r["ranking"][0]["key"] == "Player 10" and r["ranking"][0]["value"] == 2
     with pytest.raises(ToolError, match="No match"):
         call_tool(ctx, "tournament_metric", {"name": "shots", "stage": "Final"})
+
+
+def test_player_rankings(ctx: ToolContext) -> None:
+    out = _call(ctx, "tournament_metric", name="shots", by="player")
+    r = out["result"]
+    assert r["ranking"] == [{"key": "Player 10", "team": "Northland", "matches": 2, "value": 2,
+                             "per_match": 1.0, "rank": 1}]  # fmt: skip
+    assert r["ranked_by"] == "player"
+    assert out["provenance"]["n_event_ids"] == 2  # the two shots, not every pass
+    one = _call(ctx, "compute_metric", name="shots", match_id=1001, by="player")["result"]
+    assert one["values"] == {"Player 10": 1}
+    assert one["details"]["players"] == [{"player": "Player 10", "team": "Northland"}]
+    with pytest.raises(ToolError, match="by='player'"):
+        call_tool(ctx, "tournament_metric", {"name": "ppda", "by": "player"})
