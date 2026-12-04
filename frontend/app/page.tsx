@@ -12,6 +12,20 @@ import {
 } from "@/lib/api";
 
 type Turn = { id: number; question: string; events: AgentEvent[]; answer?: Answer; error?: string; limit?: string };
+type ThreadTurn = { question: string; answer: string };
+
+// The clarifying questions the next message replies to, oldest first: every trailing
+// turn the agent answered with a question. Sent with the reply so it is understood as
+// part of the same question (ADR-036). The server keeps at most 3.
+function clarificationThread(ts: Turn[]): ThreadTurn[] {
+  const thread: ThreadTurn[] = [];
+  for (let i = ts.length - 1; i >= 0; i--) {
+    const a = ts[i].answer;
+    if (a?.status !== "needs_clarification") break;
+    thread.unshift({ question: ts[i].question, answer: a.answer });
+  }
+  return thread.slice(-3);
+}
 
 export default function Home() {
   const [matches, setMatches] = useState<Match[]>([]);
@@ -40,6 +54,7 @@ export default function Home() {
   }, [turns]);
 
   const charts = turns.flatMap((t) => t.answer?.charts ?? []);
+  const thread = clarificationThread(turns);
   const match = matches.find((m) => m.match_id === matchId) ?? null;
 
   function update(id: number, f: (t: Turn) => Turn) {
@@ -56,7 +71,7 @@ export default function Home() {
     });
   }
 
-  async function ask(question: string) {
+  async function ask(question: string, thread: ThreadTurn[] = []) {
     const q = question.trim();
     if (!q || busy) return;
     const id = Date.now();
@@ -88,7 +103,8 @@ export default function Home() {
         }
       };
       s.onclose = () => setBusy(false);
-      s.send(JSON.stringify({ question: q })); // the agent reads the match from the question
+      // The agent reads the match from the question; a reply carries its thread.
+      s.send(JSON.stringify(thread.length ? { question: q, thread } : { question: q }));
     } catch (e) {
       update(id, (t) => ({ ...t, error: String(e) }));
       setBusy(false);
@@ -142,13 +158,13 @@ export default function Home() {
             ))}
             <div ref={bottom} />
           </div>
-          <form className="composer" onSubmit={(e) => { e.preventDefault(); ask(input); }}>
+          <form className="composer" onSubmit={(e) => { e.preventDefault(); ask(input, thread); }}>
             <textarea
               aria-label="Question"
-              placeholder="Ask about any World Cup 2022 match…"
+              placeholder={thread.length ? "Reply to the question above…" : "Ask about any World Cup 2022 match…"}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input); } }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input, thread); } }}
             />
             <div className="composer-side">
               <button className="btn primary" type="submit" disabled={busy || !input.trim()}>

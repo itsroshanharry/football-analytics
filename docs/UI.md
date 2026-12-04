@@ -44,7 +44,7 @@ No video, photos, player likenesses or FIFA marks (trophy, emblem, mascot) are u
 | `GET /api/charts/{name}` | a chart PNG (names validated; no path traversal) |
 | `GET /api/moments` | the moment replays: build-up steps, the positions at the key event, and the teams' kit colours |
 | `GET /api/teams`, `GET /api/flags/{code}.svg` | the 32 teams' flag URLs, kit and flag colours; a flag SVG (codes checked against the team table) |
-| `WS /api/chat` | send `{"question", "match_id"}`; receive `stage`, `plan`, `tool_call`, `tool_result`, `verifier` events, then `answer` |
+| `WS /api/chat` | send `{"question", "match_id", "thread"}`; receive `stage`, `plan`, `tool_call`, `tool_result`, `verifier` events, then `answer`. `thread` is set when the message replies to clarifying questions: the earlier `{question, answer}` turns, so the reply is answered as part of the original question (ADR-036). The input box then says "Reply to the question above…". |
 
 Each question has a hard budget of $0.05 and uses the app model with its fallback chain (ADR-025).
 
@@ -54,6 +54,6 @@ A headless browser loaded the UI from `faa api serve`, selected the final and as
 
 ## Tests
 
-`tests/api/test_api.py`: the read endpoints, path-traversal protection, report caching (and rebuilding a stale page with its stored summary), teams and flags, and a full chat over the WebSocket with a scripted LLM (progress events, then a verified answer with evidence).
+`tests/api/test_api.py`: the read endpoints, path-traversal protection, report caching (and rebuilding a stale page with its stored summary), teams and flags, and a full chat over the WebSocket with a scripted LLM (progress events, then a verified answer with evidence). `tests/api/test_followup.py`: a reply to a clarifying question reaches the agent with its thread and bypasses the answer cache.
 
 `tests/test_teams.py`: every WC 2022 team has a flag and colours, flag lookup serves only known codes, and kit colours stay apart for all 992 pairings.

@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 from faa.agent.graph import Agent
 from faa.agent.tool_backend import ToolBackend
 from faa.api.answer_cache import AnswerCache, fingerprint
+from faa.api.followup import parse_thread, with_thread
 from faa.api.limits import LimitError, Limits, UsageLedger, client_ip
 from faa.config import REPO_ROOT
 from faa.tools.context import MAX_GET_EVENTS, ToolContext, ToolError
@@ -287,9 +288,10 @@ def create_app(
 
     @app.websocket("/api/chat")
     async def chat(ws: WebSocket) -> None:
-        """Client sends {"question": str, "match_id": int | null}; server sends progress
-        events, then {"type": "answer", "answer": {...}}, or {"type": "limit", ...} when
-        a spend or rate limit applies (ADR-032). One question at a time."""
+        """Client sends {"question": str, "match_id": int | null, "thread": [...] | null};
+        server sends progress events, then {"type": "answer", "answer": {...}}, or
+        {"type": "limit", ...} when a spend or rate limit applies (ADR-032). One question
+        at a time. `thread` is the clarification exchange a reply answers (ADR-036)."""
         await ws.accept()
         s = svc()
         peer = ws.client.host if ws.client else None
@@ -307,7 +309,10 @@ def create_app(
                                         "characters."})  # fmt: skip
                     continue
                 mid = _match_id(msg)
-                if (hit := s.cache.get(question, mid)) is not None:
+                # A reply to a clarifying question means nothing on its own, so it is
+                # asked with its thread and never served from, or stored in, the cache.
+                thread = parse_thread(msg.get("thread"))
+                if not thread and (hit := s.cache.get(question, mid)) is not None:
                     # A verified answer to the same question: no LLM call, no limit used.
                     await _replay(ws, question, hit)
                     continue
@@ -319,11 +324,12 @@ def create_app(
                 cost: float | None = None
                 events: list[dict[str, Any]] = []
                 try:
-                    answer = await _ask(ws, question, msg, events)
+                    answer = await _ask(ws, question, msg, events, with_thread(question, thread))
                     cost = answer.get("cost_usd")
                 finally:
                     s.usage.finish(reservation, cost)
-                s.cache.put(question, answer, events, mid)
+                if not thread:
+                    s.cache.put(question, answer, events, mid)
                 await ws.send_json({"type": "answer", "answer": public_answer(answer)})
         except WebSocketDisconnect:
             return
@@ -347,8 +353,14 @@ def create_app(
         await ws.send_json({"type": "answer", "answer": public_answer(answer)})
 
     async def _ask(
-        ws: WebSocket, question: str, msg: dict[str, Any], events: list[dict[str, Any]]
+        ws: WebSocket,
+        question: str,
+        msg: dict[str, Any],
+        events: list[dict[str, Any]],
+        asked: str,
     ) -> dict[str, Any]:
+        """Run the agent on `asked` (the question, or a reply spelled out with its
+        thread); the answer records `question`, what the user typed."""
         s = svc()
         context = ""
         if (mid := msg.get("match_id")) is not None:
@@ -366,7 +378,7 @@ def create_app(
             await ws.send_json(event)
 
         agent = Agent(llm, s.tools, on_event=forward)
-        a = (await agent.ask(question + context)).as_dict()
+        a = (await agent.ask(asked + context)).as_dict()
         a["question"] = question
         a["charts"] = [_chart_url(c) for c in a["charts"]]
         return a
