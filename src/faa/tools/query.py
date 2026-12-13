@@ -1,6 +1,6 @@
 """Structured event queries: a validated spec compiled to parameterised, read-only SQL.
 
-The LLM never writes SQL (CLAUDE.md rule 3). It fills in a `QuerySpec`. Every
+The LLM never writes SQL. It fills in a `QuerySpec`. Every
 identifier in the generated SQL (columns, zones, ordering) comes from the fixed
 whitelists below, and every value is a bound parameter, so nothing the model sends
 reaches the SQL text.

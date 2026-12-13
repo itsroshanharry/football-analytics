@@ -1,7 +1,7 @@
 """Read-only access to the analyst database, returning Polars frames for the metrics.
 
 This is the only place metrics get their data from. The metric functions themselves
-stay pure (CLAUDE.md rule 4).
+stay pure: no I/O, no LLM calls.
 """
 
 from __future__ import annotations

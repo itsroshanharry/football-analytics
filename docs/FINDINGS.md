@@ -102,7 +102,7 @@ Full table: [MODEL_PROBES.md](MODEL_PROBES.md).
 
 | # | Finding | What we do now |
 |---|---|---|
-| P1 | Probe every LLM cheaply before real use. Project costs only from that model's own probe usage. | `faa llm probe`; ask before any run above $1 (CLAUDE.md, ADR-009) |
+| P1 | Probe every LLM cheaply before real use. Project costs only from that model's own probe usage. | `faa llm probe`; ask before any run above $1 (ADR-009) |
 | P2 | Training numbers need a fair control before they become claims (see X5). | Size-matched controls and match bootstrap in `faa xg train` |
 | P3 | On Windows, `uv add` fails while a `faa` command is running, because `faa.exe` is locked. | Install packages before or after long jobs |
 | P4 | Windows CLIs can crash printing symbols. | Set `PYTHONUTF8=1` |

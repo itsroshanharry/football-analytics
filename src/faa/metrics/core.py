@@ -75,7 +75,7 @@ def without_team(f: EventFilter) -> EventFilter:
 
 @dataclass(frozen=True)
 class MetricResult:
-    """A metric's values plus the provenance behind them (CLAUDE.md rule 2).
+    """A metric's values plus the provenance behind them.
 
     `values` maps a key (usually a team, sometimes a player) to the number. `event_ids`
     are the StatsBomb event UUIDs the number was computed from.

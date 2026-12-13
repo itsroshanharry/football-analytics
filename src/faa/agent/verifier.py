@@ -1,5 +1,5 @@
-"""The verifier: every number in a draft answer must come from a tool result (CLAUDE.md
-rule 1), attached to the right team or player. Deterministic code, no LLM.
+"""The verifier: every number in a draft answer must come from a tool result,
+attached to the right team or player. Deterministic code, no LLM.
 
 Three checks:
 

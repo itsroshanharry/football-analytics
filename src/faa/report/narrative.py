@@ -1,5 +1,5 @@
 """The report's written summary: an LLM writes it from the computed facts, and the
-agent's verifier checks every number against them (CLAUDE.md rule 1). If it can't be
+agent's verifier checks every number against them. If it can't be
 verified after retries, the report ships without it rather than with a wrong number."""
 
 from __future__ import annotations

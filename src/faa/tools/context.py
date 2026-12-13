@@ -3,7 +3,7 @@ provenance.
 
 Every tool response is `{"result": ..., "provenance": ...}`. Provenance holds the tool
 name, the validated parameters, the StatsBomb event IDs behind the result (capped, with
-a handle to page through the rest) and row counts (CLAUDE.md rule 2).
+a handle to page through the rest) and row counts.
 """
 
 from __future__ import annotations

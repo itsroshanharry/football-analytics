@@ -3,7 +3,7 @@
 - Training pool: shots from every StatsBomb open-data competition except FIFA World
   Cup 2022, one Parquet file per competition-season (resumable).
 - Test set: all FIFA World Cup 2022 shots. They are never used for training or
-  tuning (CLAUDE.md rule 9); `assert_no_test_leakage` enforces it.
+  tuning; `assert_no_test_leakage` enforces it.
 """
 
 from __future__ import annotations

@@ -42,7 +42,7 @@ DPI = 150
 @dataclass(frozen=True)
 class ChartResult:
     """A rendered chart plus the exact data drawn, so the verifier and evals can check
-    the chart, and the UI can redraw it interactively (CLAUDE.md rule 2)."""
+    the chart, and the UI can redraw it interactively."""
 
     chart: str
     title: str

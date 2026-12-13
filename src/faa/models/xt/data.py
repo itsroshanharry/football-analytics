@@ -1,5 +1,5 @@
 """Moves and shots for fitting xT, from men's international tournaments other than
-WC 2022 (the product scope stays held out, as for xG; CLAUDE.md rule 9)."""
+WC 2022 (the product scope stays held out, as for xG)."""
 
 from __future__ import annotations
 

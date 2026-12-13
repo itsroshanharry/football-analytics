@@ -1,6 +1,6 @@
 # Metrics
 
-Every metric in `src/faa/metrics` and every trained model gets an entry here (CLAUDE.md rule 4). Template:
+Every metric in `src/faa/metrics` and every trained model gets an entry here. Template:
 
 ```
 ## <metric name>
@@ -14,7 +14,7 @@ Every metric in `src/faa/metrics` and every trained model gets an entry here (CL
 ## Conventions for every metric
 
 - **Signature:** `(events, EventFilter) -> MetricResult`. Every metric is a pure function on a frame shaped like the `events` table. `AnalystDB.events` (`src/faa/db.py`) loads that frame and joins our xG and lineup nicknames; it's the only I/O the metrics use.
-- **The result:** `MetricResult` carries `values` (usually per team; sometimes per player or per routine), `unit`, the `filters` used, the `event_ids` behind the number (provenance, CLAUDE.md rule 2) and `details` (counts and breakdowns).
+- **The result:** `MetricResult` carries `values` (usually per team; sometimes per player or per routine), `unit`, the `filters` used, the `event_ids` behind the number (provenance) and `details` (counts and breakdowns).
 - **Filters:** `match_id`, `team`, `player`, `period`, `minute_from` (inclusive), `minute_to` (exclusive), `zone`. Penalty shootouts (period 5) are always excluded.
 - **Minutes:**
   - **In filters:** `minute` is StatsBomb's *elapsed* minute, and it keeps counting through stoppage and extra time. So 0–30 means "the first 30 minutes", and minute 92 means 90+3.

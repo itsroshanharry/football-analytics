@@ -45,7 +45,7 @@ ADR-style record of decisions and of any change to acceptance targets (PLAN.md �
   - ruff (lint + format, line length 100), mypy run on the whole package, **strict** on `metrics`, `tools`, `agent`, `llm` and `attribution`.
   - pytest. Tests that need the internet are marked `network` and excluded in CI.
   - pre-commit: standard hygiene hooks, ruff via `uv run` (so it matches the lockfile), and a hook that refuses data files.
-  - `PLAN.md` moved from the repo root to `docs/PLAN.md`, where `CLAUDE.md` and the target structure expect it. The repo folder is `football-analytics`, not `football-analyst-agent` as in PLAN.md §5. That is cosmetic and left as is.
+  - `PLAN.md` moved from the repo root to `docs/PLAN.md`, where the target structure expects it. The repo folder is `football-analytics`, not `football-analyst-agent` as in PLAN.md §5. That is cosmetic and left as is.
 
 ## ADR-005: Provider-agnostic LLM wrapper
 - **Date:** 2026-11-28 · **Phase:** 0 · **Status:** Accepted (extended by ADR-008)

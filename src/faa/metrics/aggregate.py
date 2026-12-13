@@ -1,6 +1,6 @@
 """Combine metric results: the difference between two windows, and tournament totals.
 
-This is arithmetic the LLM must never do itself (CLAUDE.md rule 1), so it lives here as
+This is arithmetic the LLM must never do itself, so it lives here as
 pure functions over `MetricResult`s, with tests. The tools compute the per-match
 results; these functions only combine them.
 """

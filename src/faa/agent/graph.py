@@ -102,7 +102,7 @@ COVERAGE_NUDGE = (
     "The question restricts the data by {missing}, but none of your calls used that. If the "
     "question needs it, call the tool again with that filter; otherwise stop."
 )
-# The product scope is a fixed fact the agent may always state (CLAUDE.md rule 9).
+# The product scope is a fixed fact the agent may always state.
 SCOPE_FACTS = "FIFA World Cup 2022, 64 matches"
 TOOL_RESULT_CHARS = 6000  # per tool result shown to the LLM
 PROVIDER_ERROR = "The language-model provider failed ({}). This is not an answer; please retry."

@@ -1,7 +1,6 @@
 # Football Analyst Agent — Project Plan
 
 > Context document for Claude Code. Read this fully before starting any phase.
-> `CLAUDE.md` in the repo root holds the standing rules; this file holds the full plan.
 
 ---
 
@@ -118,7 +117,6 @@ These are initial targets. Adjust them once baselines exist, and record the chan
 
 ```
 football-analyst-agent/
-├── CLAUDE.md
 ├── README.md                    # customer brief, demo, results, attribution
 ├── pyproject.toml
 ├── .env.example                 # ANTHROPIC_API_KEY=, GROQ_API_KEY=, ...

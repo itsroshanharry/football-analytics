@@ -52,7 +52,7 @@ Metric definitions: [METRICS.md](METRICS.md).
 
 ## Guarantees
 
-- **No free-form SQL** (CLAUDE.md rule 3). `query_events` takes a validated spec that compiles to parameterised SQL (`faa.tools.query`):
+- **No free-form SQL**. `query_events` takes a validated spec that compiles to parameterised SQL (`faa.tools.query`):
   - every identifier (column, zone, ordering) comes from a whitelist;
   - every value is a bound parameter;
   - an unknown field such as `sql` is rejected.
