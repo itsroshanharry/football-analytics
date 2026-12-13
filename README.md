@@ -106,7 +106,7 @@ cd frontend && npm install && npm run build && cd ..
 uv run faa api serve                   # API + UI on http://127.0.0.1:8000
 ```
 
-Tests and checks: `uv run pytest -m "not network"`, `uv run ruff check .`, `uv run mypy`. All commands: [CLAUDE.md](CLAUDE.md).
+Tests and checks: `uv run pytest -m "not network"`, `uv run ruff check .`, `uv run mypy`. All commands: `uv run faa --help`.
 
 ## Stack
 

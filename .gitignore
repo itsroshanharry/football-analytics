@@ -50,3 +50,6 @@ frontend/out/
 frontend/.next-dev/
 frontend/.env.local
 frontend/tsconfig.tsbuildinfo
+
+# Local assistant notes
+CLAUDE.md
